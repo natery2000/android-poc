@@ -22,6 +22,9 @@ pointing/emulate_touch_from_mouse=false
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+limits/opengl/max_lights_per_object=2
+limits/opengl/max_renderable_lights=8
+limits/opengl/max_decals=4
 textures/default_filters/use_nearest_mipmap_filter=false
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.045, 0.079, 0.105, 1)

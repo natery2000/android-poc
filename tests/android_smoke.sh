@@ -15,6 +15,7 @@ trap record_diagnostics EXIT
 adb wait-for-device
 adb shell wm size 720x1280
 adb shell wm density 160
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard || true
 adb logcat -c
@@ -49,6 +50,7 @@ adb shell pidof "$package"
 adb shell dumpsys activity activities > build/emulator-smoke/activities.txt
 grep -E "mResumedActivity.*$package" build/emulator-smoke/activities.txt
 adb exec-out screencap -p > build/emulator-smoke/launch.png
+python3 tests/check_scene_image.py build/emulator-smoke/launch.png
 
 # The application uses a 1280x720 landscape canvas. Convert joystick coordinates
 # into the real emulator screenshot dimensions instead of hardcoding a device size.
@@ -70,5 +72,11 @@ wait_for_marker SIGNAL_FOUNDRY_MOVED 20
 sleep 2
 adb shell pidof "$package"
 adb exec-out screencap -p > build/emulator-smoke/after-touch.png
+python3 tests/check_scene_image.py build/emulator-smoke/after-touch.png
+adb logcat -d -v brief > build/emulator-smoke/live-log.txt
+if grep -E 'SceneShaderGLES3: Program linking failed|shader failed to compile|FATAL EXCEPTION.*' build/emulator-smoke/live-log.txt; then
+  echo "Android reported a rendering or runtime failure" >&2
+  exit 1
+fi
 echo "SMOKE_OK: installed, initialized, rendered, touch movement observed"
 rm -f build/emulator-smoke/live-log.txt

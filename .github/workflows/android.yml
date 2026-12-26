@@ -171,7 +171,7 @@ jobs:
           disk-size: 2G
           disable-animations: true
           emulator-boot-timeout: 420
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           script: bash tests/android_smoke.sh
       - name: Upload Android screenshots and logs
         if: always()
