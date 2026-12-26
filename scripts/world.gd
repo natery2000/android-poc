@@ -401,9 +401,8 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 		var pos:=DUNGEONS.world_pos(tile)
 		pos.y=-0.065
 		paving.set_instance_transform(idx,Transform3D(Basis.IDENTITY,pos))
-		var tone:=rng.randf_range(0.78,1.05)
-		for step in DUNGEONS.STEP:
-			if not tiles.has(tile+step): tone*=0.86
+		var tone:=0.94+0.06*sin(float(tile.x)*0.32+float(tile.y)*0.24)
+		# Continuous ground under the masonry, without a checkerboard of navigation cells.
 		paving.set_instance_color(idx,Color(tone,tone,tone))
 		idx+=1
 	var surface:=MultiMeshInstance3D.new()
@@ -548,24 +547,44 @@ func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
 	var transforms:Array[Transform3D]=[]
 	var colors:Array[Color]=[]
 	var biome:String=layout.biome.id
-	for tile in tiles:
-		var center:=DUNGEONS.world_pos(tile); center.y=0.012
-		var pattern:=posmod(tile.x*7+tile.y*3,3)
-		if biome=="fen" and rng.randf()<0.68: continue
-		if biome=="frost" and rng.randf()<0.33: continue
-		if biome=="forge" and pattern==0:
-			for k in 3:
-				var p:=center+Vector3((k-1)*0.60,0,0)
-				transforms.append(Transform3D(Basis(Vector3.UP,0.0).scaled(Vector3(0.59,0.55,1.93)),p))
-				colors.append(palette.darkened(rng.randf_range(0.06,0.24)))
-			continue
-		var horizontal:=pattern!=1 or biome=="cloister" or biome=="sanctuary"
-		for k in 2:
-			var offset:=Vector3(0,0,(k-0.5)*0.95) if horizontal else Vector3((k-0.5)*0.95,0,0)
-			var scale:=Vector3(rng.randf_range(1.76,1.96),rng.randf_range(0.55,1.05),rng.randf_range(0.84,0.95)) if horizontal else Vector3(rng.randf_range(0.84,0.95),rng.randf_range(0.55,1.05),rng.randf_range(1.76,1.96))
-			var basis:=Basis(Vector3.UP,rng.randf_range(-0.035,0.035)).scaled(scale)
-			transforms.append(Transform3D(basis,center+offset+Vector3(rng.randf_range(-0.025,0.025),0,rng.randf_range(-0.025,0.025))))
-			colors.append(palette.lightened(rng.randf_range(0.01,0.19)) if biome in ["frost","sanctuary","hideout"] else palette.lightened(rng.randf_range(0.04,0.16)))
+	# Lay paving in staggered, unequal-width bands in world coordinates.
+	# The navigation grid is only used to clip each stone at the perimeter.
+	var width_range:=Vector2(1.10,1.95)
+	var height_range:=Vector2(0.72,1.16)
+	var coverage:=0.91
+	var turn:=0.06
+	match biome:
+		"cloister":
+			width_range=Vector2(1.30,2.20);height_range=Vector2(0.54,0.79);coverage=0.94
+		"forge":
+			width_range=Vector2(1.95,2.75);height_range=Vector2(0.72,0.99);coverage=0.88
+		"fen":
+			width_range=Vector2(0.65,1.22);height_range=Vector2(0.75,1.15);coverage=0.27;turn=0.30
+		"frost":
+			width_range=Vector2(0.82,1.85);height_range=Vector2(0.75,1.30);coverage=0.57;turn=0.16
+		"sanctuary":
+			width_range=Vector2(1.75,2.65);height_range=Vector2(1.14,1.65);coverage=0.95
+		"bell","threadless","hart":
+			width_range=Vector2(1.22,2.20);height_range=Vector2(0.84,1.30);coverage=0.96
+	var z:=-27.0
+	while z<28.0:
+		var h:=rng.randf_range(height_range.x,height_range.y)
+		var x:=-27.0-rng.randf_range(0,1.65)
+		while x<28.0:
+			var w:=rng.randf_range(width_range.x,width_range.y)
+			var at:=Vector3(x+w/2.0,0.014,z+h/2.0)
+			var yaw:=rng.randf_range(-turn,turn)
+			var b:=Basis(Vector3.UP,yaw).scaled(Vector3(w*0.95,rng.randf_range(0.47,0.95),h*0.92))
+			if rng.randf()<coverage and tiles.has(DUNGEONS.tile_at(at)):
+				var fits:=true
+				for dx in [-0.51,0.51]:
+					for dz in [-0.51,0.51]:
+						if not tiles.has(DUNGEONS.tile_at(at+b*Vector3(dx,0,dz))): fits=false
+				if fits:
+					transforms.append(Transform3D(b,at))
+					colors.append(palette.lightened(rng.randf_range(0.00,0.16)) if biome!="forge" else palette.darkened(rng.randf_range(0.02,0.15)))
+			x+=w
+		z+=h
 	var mesh:=MultiMesh.new()
 	mesh.transform_format=MultiMesh.TRANSFORM_3D; mesh.use_colors=true
 	mesh.mesh=GEO.flagstone_mesh(); mesh.instance_count=transforms.size()
@@ -578,6 +597,20 @@ func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
 	surface.material_override=mat
 	surface.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(surface)
+	# Terrain-specific weathering: irregular pooled water / ice rather than
+	# merely repainted masonry. Flat non-colliding rings around organic patches.
+	if biome in ["fen","frost"]:
+		var puddle_mat:=GEO.material(Color("#344c40") if biome=="fen" else Color("#8ba1b2"),0,0.23)
+		puddle_mat.roughness=0.29 if biome=="fen" else 0.57
+		for room in layout.rooms:
+			var center:=Vector3.ZERO if arena_mode else DUNGEONS.world_pos(DUNGEONS.center(room))
+			for j in 4:
+				var at:=center+Vector3(rng.randf_range(-3.1,3.1),-0.003,rng.randf_range(-3.1,3.1))
+				if not tiles.has(DUNGEONS.tile_at(at)): continue
+				var patch:=GEO.cylinder(self,rng.randf_range(0.5,0.93),0.026,puddle_mat,at,9)
+				patch.scale=Vector3(rng.randf_range(0.7,1.15),1.0,rng.randf_range(0.60,1.05))
+				patch.rotation.y=rng.randf_range(0,TAU)
+				patch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Peripheral rubble, broken slabs and patches, kept cosmetic.
 	var rubble:=GEO.material(palette.darkened(0.20))
 	for tile in tiles:

@@ -479,11 +479,11 @@ func _draw_context(w:float,h:float)->void:
 				_panel(Rect2(w/2-143,h-112,286,48))
 				var msg:="BELL SPENT" if state.oath_attempted==state.expedition else ("CLEAR NEARBY FOES" if not info.get("safe",false) else "CACHE NEEDS SPACE")
 				_center_text(msg,Vector2(w/2,h-82),15,MUTED)
-		elif stage>0 and remaining==0 and not info.get("banked",false):
+		elif stage>0 and remaining==0 and not info.get("banked",false) and not loom_info.get("ready",false) and not loom_info.get("active",false):
 			_button(Rect2(w/2-208,h-118,200,62),"BANK %d SEALS" % state.OATH_SEALS[stage-1],"oath_action","bank")
 			_button(Rect2(w/2+8,h-118,200,62),"NEXT VOW","oath_action","escalate",stage<3 and info.get("safe",false))
 			_center_text("Bank now or risk the reward on another vow.",Vector2(w/2,h-129),13,GOLD)
-		if loom_info.get("ready",false) and warning<=0 and not (stage==0 and info.get("near",false)) and not (stage>0 and remaining==0 and not info.get("banked",false)):
+		if loom_info.get("ready",false) and warning<=0 and not (stage==0 and info.get("near",false)):
 			_button(Rect2(w/2-200,h-118,194,62),"WEAVE  /  1 THREAD","oath_action","loom_normal")
 			_button(Rect2(w/2+6,h-118,194,62),"OVERCHARGE  /  2","oath_action","loom_risk")
 	if near_portal and gate_open:

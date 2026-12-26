@@ -135,7 +135,7 @@ static func profile_mesh(parent:Node3D,rings:Array,mat:Material,pos:Vector3,segm
 				Vector3(cos(b)*float(rings[j].x),float(rings[j].y),sin(b)*float(rings[j].x)*depth_scale),
 				Vector3(cos(b)*float(rings[j+1].x),float(rings[j+1].y),sin(b)*float(rings[j+1].x)*depth_scale),
 				Vector3(cos(a)*float(rings[j+1].x),float(rings[j+1].y),sin(a)*float(rings[j+1].x)*depth_scale)]
-			for index in [0,2,1,0,3,2]:
+			for index in [0,1,2,0,2,3]:
 				var v:=vertices[index]
 				surface.set_uv(Vector2(atan2(v.z,v.x)/TAU+0.5,v.y))
 				surface.add_vertex(v)
