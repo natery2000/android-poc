@@ -556,7 +556,7 @@ func _draw_comparison(item:Dictionary,start:Vector2)->void:
 	var changes:Array=compare_report.changes
 	var pages:=maxi(1,ceili(float(changes.size())/5.0))
 	compare_page=clampi(compare_page,0,pages-1)
-	_text("CHANGED CHARACTER STATS",Vector2(rx,y+120),12,GOLD)
+	_text("CHANGED CHARACTER STATS",Vector2(rx,y+116),12,GOLD)
 	if changes.is_empty(): _text("No stat changes",Vector2(rx,y+143),13,MUTED)
 	for i in range(compare_page*5,mini(changes.size(),compare_page*5+5)):
 		var row:Dictionary=changes[i]
@@ -568,9 +568,9 @@ func _draw_comparison(item:Dictionary,start:Vector2)->void:
 		_text("%.1f%s" % [float(row.after)*factor,suffix],pos+Vector2(320,0),12)
 		_text("%+.1f%s" % [float(row.delta)*factor,suffix],pos+Vector2(425,0),12,_delta_color(row.delta))
 	if pages>1:
-		_button(Rect2(rx+322,y+112,41,24),"<","compare_prev",null,compare_page>0)
-		_text("%d/%d" % [compare_page+1,pages],Vector2(rx+372,y+128),12,MUTED)
-		_button(Rect2(rx+420,y+112,41,24),">","compare_next",null,compare_page<pages-1)
+		_button(Rect2(rx+299,y+96,56,29),"<","compare_prev",null,compare_page>0)
+		_text("%d/%d" % [compare_page+1,pages],Vector2(rx+375,y+116),12,MUTED)
+		_button(Rect2(rx+434,y+96,56,29),">","compare_next",null,compare_page<pages-1)
 	_fit_text("DPS: first hit, neutral target; excludes focus limits, chains and ailments.",Vector2(rx,y+226),11,510,MUTED)
 
 func _draw_stats(start:Vector2)->void:
