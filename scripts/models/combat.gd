@@ -11,6 +11,8 @@ const SKILLS := {
 	"gloam":{"name":"Gloam Orb","cost":11.0,"cooldown":0.95,"multiplier":1.7,"range":20.0,"tags":["spell","projectile"],"mix":{"void":1.0},"power":0.55,"spell":2.2,"ailment":0.18},
 	"maul":{"name":"Grave Hammer","cost":10.0,"cooldown":1.25,"multiplier":1.85,"range":4.0,"tags":["attack","melee","area"],"mix":{"physical":1.0},"power":1.0,"spell":0.0,"ailment":0.45},
 	"cinder":{"name":"Pyre Circle","cost":13.0,"cooldown":1.3,"multiplier":1.35,"range":4.3,"tags":["spell","area"],"mix":{"fire":1.0},"power":0.65,"spell":2.0,"ailment":0.70},
+	"fault":{"name":"Faultline","cost":10.0,"cooldown":1.05,"multiplier":1.35,"range":9.0,"tags":["attack","area","wave"],"mix":{"physical":1.0},"power":1.0,"spell":0.0,"ailment":0.25},
+	"censer":{"name":"Censer’s Vigil","cost":17.0,"cooldown":2.30,"multiplier":0.68,"range":8.5,"tags":["spell","area","field"],"mix":{"fire":0.7,"void":0.3},"power":0.55,"spell":1.8,"ailment":0.30,"flat_effectiveness":0.65},
 	"tonic":{"name":"Restorative","cost":0.0,"cooldown":3.0,"multiplier":0.0,"range":0.0,"tags":["utility"],"mix":{},"power":0.0,"spell":0.0,"ailment":0.0},
 }
 static func cooldown(id:String,stats:Dictionary)->float:
@@ -90,6 +92,8 @@ static func profile(id:String,stats:Dictionary,modifiers:Array=[],rank:=1)->Dict
 	var area:float=float(stats.get("area_inc",0)) if "area" in tags else 0.0
 	var cost_factor:=1.0-clampf(float(stats.get("cost_reduction",0)),0,0.65)
 	var recovery:=1.0
+	var pulses:=3
+	var wave_width:=1.05
 	var hop_factor:=0.65 if id=="storm" else 0.88
 	var first_factor:=1.0
 	var ailment:float=float(skill.ailment)+float(stats.get("ailment_chance",0))
@@ -104,11 +108,14 @@ static func profile(id:String,stats:Dictionary,modifiers:Array=[],rank:=1)->Dict
 			hop_factor+=float(mod.get("hop_factor",0.0))
 			first_factor*=float(mod.get("first_factor",1.0))
 		if "area" in tags: area+=float(mod.get("area",0.0))
+		if "field" in tags: pulses+=int(mod.get("pulses",0))
+		if "wave" in tags: wave_width*=float(mod.get("width",1.0))
 		cost_factor*=maxf(0.1,float(mod.get("cost",1.0)))
 		recovery*=maxf(0.15,float(mod.get("cooldown",1.0)))
 		ailment+=float(mod.get("ailment",0.0))
 		source.crit_chance=clampf(float(source.get("crit_chance",0))+float(mod.get("crit",0.0)),0,0.95)
-	return {"id":id,"source":source,"packet":packet(id,stats,modifiers,effective_rank),"cost":maxf(0,float(skill.cost)*cost_factor),"cooldown":maxf(0.1,cooldown(id,stats)*recovery),"range":float(skill.range)*sqrt(maxf(0.35,1.0+area)),"projectiles":clampi(projectiles,0,7),"pierce":clampi(pierce,0,5),"chain":clampi(chain,0,6),"hop_factor":clampf(hop_factor,0.30,0.85),"first_factor":first_factor,"hop_range":3.8 if id=="storm" else 5.5,"ailment":clampf(ailment,0,1),"rank":effective_rank}
+	var scale:=sqrt(maxf(0.35,1.0+area))
+	return {"wave_width":wave_width*scale,"field_radius":3.0*scale,"pulses":clampi(pulses,1,5),"pulse_interval":0.65,"id":id,"source":source,"packet":packet(id,stats,modifiers,effective_rank),"cost":maxf(0,float(skill.cost)*cost_factor),"cooldown":maxf(0.1,cooldown(id,stats)*recovery),"range":float(skill.range)*(1.0 if "field" in tags or "wave" in tags else scale),"projectiles":clampi(projectiles,0,7),"pierce":clampi(pierce,0,5),"chain":clampi(chain,0,6),"hop_factor":clampf(hop_factor,0.30,0.85),"first_factor":first_factor,"hop_range":3.8 if id=="storm" else 5.5,"ailment":clampf(ailment,0,1),"rank":effective_rank}
 
 static func sum_damage(components:Dictionary)->float:
 	var amount:=0.0

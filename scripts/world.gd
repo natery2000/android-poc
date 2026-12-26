@@ -8,6 +8,9 @@ const GATE := Vector3(0, 0.12, -17.0)
 const HALF_X := 22.0
 const HALF_Z := 20.0
 var gate: Node3D
+var exit_barrier:StaticBody3D
+var oath_marker:Node3D
+var arena_mode:=false
 var gate_label: Label3D
 var gate_material: StandardMaterial3D
 var spawn_plan: Array[Dictionary] = []
@@ -214,17 +217,38 @@ func _build_gate() -> void:
 	gate_label.modulate=Color("#e6b68c")
 	gate.add_child(gate_label)
 
-func unlock_gate() -> void:
+func unlock_gate(label:String="DESCEND") -> void:
+	if is_instance_valid(exit_barrier):
+		exit_barrier.collision_layer=0
+		exit_barrier.visible=false
 	gate_material.albedo_color=Color("#6ce4bd")
 	gate_material.emission=Color("#6ce4bd")
 	gate_material.emission_energy_multiplier=0.85
-	gate_label.text="DESCEND"
+	gate_label.text=label
 	gate_label.modulate=Color("#aaffdf")
 
 # Dungeon geometry is built from the same cells used by the graph. A single
 # static collider owns merged boundary runs; surfaces are batched by material.
+func build_arena(seed_value:int,attempt:int,depth:int)->void:
+	arena_mode=true
+	var cells:Dictionary={}
+	for x in range(-5,6):
+		for y in range(-5,6): cells[Vector2i(x,y)]=true
+	var arena_risk:Dictionary={"name":"The Oath","health":1.0,"damage":1.0,"speed":1.0,"loot":1.0,"xp":1.0,"level":0,"elites":0,"pack":0}
+	layout={"rooms":[Vector2i(1,1)],"tiles":cells,"start":Vector3(0,0.15,7),"gate":Vector3(0,0.15,9),"boss_room":Vector2i(1,1),"spawn":[{"pos":Vector3(0,0.08,-4),"kind":"guardian","elite":false,"boss_style":"bellkeeper"}],"biome":{"id":"bell","name":"The Hollow Belfry","floor":"#493e45","stone":"#55515a","accent":"#ceac75"},"risk":arena_risk,"required":1}
+	_render_dungeon(seed_value,depth,attempt)
+	gate_label.text="RETURN SEALED"
+	# Emissive bells and raised dais, without obstructing arena movement.
+	GEO.cylinder(self,2.5,0.12,mats.dark,Vector3(0,0.05,-4),12)
+	for x in [-7.5,7.5]:
+		for z in [-7.5,7.5]: _torch(Vector3(x,0,z))
+	GEO.batch_visuals(self)
+
 func _build_dungeon(seed_value:int,depth:int,route:int,expedition:int)->void:
 	layout=DUNGEONS.generate(seed_value,depth,expedition,route)
+	_render_dungeon(seed_value,depth,expedition)
+
+func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 	tiles=layout.tiles
 	navigation=DUNGEONS.navigation(tiles)
 	start_pos=layout.start
@@ -333,6 +357,35 @@ func _build_dungeon(seed_value:int,depth:int,route:int,expedition:int)->void:
 			GEO.cylinder(self,0.19,0.9,mats.iron,marker+Vector3(0,0.45,0),6)
 			GEO.cylinder(self,0.19,0.34,mats.flame,marker+Vector3(0,1.06,0),5,0.0)
 	_build_gate()
+	if not arena_mode:
+		# Physically block the final chamber, not just its descend interaction.
+		exit_barrier=StaticBody3D.new()
+		add_child(exit_barrier)
+		exit_barrier.position=layout.exit_lock
+		var across_x:bool=layout.exit_dir.y!=0
+		var dims:=Vector3(5.9,2.4,0.34) if across_x else Vector3(0.34,2.4,5.9)
+		_collider(exit_barrier,dims,Vector3(0,1.05,0))
+		for i in 7:
+			var offset:=(float(i)-3.0)*0.82
+			GEO.box(exit_barrier,Vector3(0.17,2.3,0.17),mats.iron,Vector3(offset,1.12,0) if across_x else Vector3(0,1.12,offset))
+		GEO.box(exit_barrier,Vector3(5.9,0.18,0.22) if across_x else Vector3(0.22,0.18,5.9),mats.bronze,Vector3(0,1.15,0))
+		oath_marker=Node3D.new()
+		add_child(oath_marker)
+		oath_marker.position=layout.oath_pos
+		var bronze:=GEO.material(Color("#b19658"),0.25,0.45)
+		var flame:=GEO.material(Color("#ffbd70"),0.9)
+		GEO.cylinder(oath_marker,0.75,0.14,mats.dark,Vector3(0,0.06,0),10)
+		GEO.cylinder(oath_marker,0.36,1.35,bronze,Vector3(0,0.9,0),8,0.12)
+		GEO.cylinder(oath_marker,0.57,0.22,bronze,Vector3(0,0.32,0),12)
+		GEO.sphere(oath_marker,0.18,flame,Vector3(0,1.55,0))
+		var label:=Label3D.new()
+		label.text="OATH BELL"
+		label.position=Vector3(0,2.0,0)
+		label.font_size=30
+		label.pixel_size=0.012
+		label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		label.modulate=Color("#f4cd86")
+		oath_marker.add_child(label)
 	GEO.batch_visuals(self)
 
 func _collider(body:StaticBody3D,extent:Vector3,pos:Vector3)->void:

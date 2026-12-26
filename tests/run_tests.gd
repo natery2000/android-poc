@@ -143,7 +143,7 @@ func _run()->void:
 	var migrated=CHARACTER.new()
 	check(migrated.restore(old_save),"v1 legacy save migrates")
 	check(migrated.equipment.weapon.id=="old-weapon" and near(migrated.equipment.weapon.stats.power,19.1),"legacy roll preserved")
-	check(migrated.level==8 and migrated.depth==4 and migrated.dust==23 and migrated.allocated.size()==3 and migrated.to_dict().version==5,"legacy progression preserved")
+	check(migrated.level==8 and migrated.depth==4 and migrated.dust==23 and migrated.allocated.is_empty() and migrated.points==8 and migrated.refunded_tree and migrated.to_dict().version==6,"legacy progression preserved")
 	var bad:=c.to_dict().duplicate(true)
 	bad.inventory[0].stats.power=999
 	var old_dust:int=loaded.dust
@@ -220,6 +220,9 @@ func _run()->void:
 			var map:=DUNGEONS.generate(seed_value,depth,seed_value%4,route)
 			check(map==DUNGEONS.generate(seed_value,depth,seed_value%4,route),"seeded dungeon deterministic")
 			check(map.rooms.size()>=7 and map.rooms.size()<=9 and map.edges.size()==map.rooms.size()-1 and map.boss_room!=DUNGEONS.START_ROOM,"branched finite room graph")
+			check(map.rooms[-2]==map.boss_room and map.rooms[-1]==map.exit_room and map.edges[-1]==[map.boss_room,map.exit_room],"guardian immediately precedes exit")
+			check(map.edges.filter(func(e): return map.exit_room in e).size()==1 and map.edges.filter(func(e): return map.boss_room in e).size()==2,"exit leaf accessible only through guardian")
+			check(map.oath_room not in [map.boss_room,map.exit_room,DUNGEONS.START_ROOM],"bell in ordinary room")
 			check(map.required==ceili(map.spawn.size()*0.75) and map.spawn.size()<=65,"clear requirement and enemy budget")
 			distinct[str(map.rooms)+str(map.edges)]=true
 			var start:=DUNGEONS.tile_at(map.start)
@@ -241,7 +244,7 @@ func _run()->void:
 			var bosses:=0
 			for spawn in map.spawn:
 				check(seen.has(DUNGEONS.tile_at(spawn.pos)),"spawn on reachable walkable tile")
-				check(spawn.room!=DUNGEONS.START_ROOM,"no enemy spawn in entry room")
+				check(spawn.room!=DUNGEONS.START_ROOM and spawn.room!=map.exit_room,"no enemy spawn in entry or final room")
 				if spawn.elite: elites+=1
 				if spawn.kind=="guardian": bosses+=1
 			check(bosses==1 and elites>=1+int(map.risk.elites),"elite budget and one guardian")
@@ -324,14 +327,41 @@ func _run()->void:
 		check(not cells.has(cell),"talent graph cell unoccupied")
 		cells[cell]=true
 		for key in node.stats: check(STATS.DEFAULTS.has(key),"talent stat registered")
+	for node in TALENTS.NODES:
+		for req in node.requires+node.any:
+			var parent:=TALENTS.find(req)
+			check(parent.group==node.group or parent.id=="origin","coherent discipline dependency")
+			check(parent.row<node.row,"prerequisite is earlier in tree")
 	check(TALENTS.validate(graph_ids).size()==TALENTS.NODES.size(),"all talent nodes reachable")
-	check(TALENTS.validate(["origin","veil","clarity","hastecast","archivist","confluence"]).has("confluence"),"alternate route unlocks junction")
+	check(TALENTS.validate(["origin","veil","clarity","well","confluence"]).has("confluence"),"alternate route unlocks junction")
 	check(not TALENTS.can_refund("origin",["origin","steel"]),"refund cannot strand connected nodes")
 	check(TALENTS.can_refund("steel",["origin","steel"]),"leaf refund permitted")
 	build.points=1
 	build.allocated=[]
 	build.dust=1
 	check(build.allocate("origin") and build.refund_talent("origin") and build.points==1 and build.dust==0,"refund is transactional")
+
+	# New abilities, link tags and reward transactions.
+	var wave:=COMBAT.profile("fault",STATS.DEFAULTS,BOOK.descriptors(["fracture"]))
+	var field:=COMBAT.profile("censer",STATS.DEFAULTS,BOOK.descriptors(["lingering"]))
+	check(wave.wave_width>1.5 and near(wave.range,9),"fault support widens not lengthens")
+	check(field.pulses==4 and near(field.range,8.5) and field.cost>17,"field support extends duration")
+	check(not BOOK.eligible("arc","fracture",10) and not BOOK.eligible("storm","lingering",10),"new support compatibility")
+	var oath=CHARACTER.new()
+	oath.initialize(717)
+	oath.depth=2
+	check(oath.begin_oath() and not oath.begin_oath(),"one oath per expedition")
+	check(oath.bank_oath(3) and oath.oath_seals==6 and oath.oath_cache.size()==3 and oath.oath_cache[0].base_id in ["bellchain","oathband"],"maximum vow exclusive cache and seal reward")
+	check(not oath.bank_oath(3),"no double bank")
+	check(oath.begin_pinnacle() and oath.oath_seals==0 and not oath.begin_pinnacle(),"pinnacle entry consumes six seals")
+	check(oath.claim_pinnacle() and not oath.claim_pinnacle() and oath.oath_cache.size()==5 and oath.oath_cache[3].base_id=="bellcrown","pinnacle rewards exactly once")
+	var restored_oath=CHARACTER.new()
+	check(restored_oath.restore(oath.to_dict()) and restored_oath.oath_cache==oath.oath_cache and restored_oath.oath_seals==oath.oath_seals and restored_oath.oath_attempted==oath.oath_attempted and restored_oath.pinnacle_wins==1,"oath save roundtrip")
+	check(not restored_oath.begin_oath() and not restored_oath.claim_pinnacle(),"no replay of persistent rewards on load")
+	restored_oath.auto_salvage=[2,3]
+	check(restored_oath.claim_cache(3) and restored_oath.inventory[0].base_id=="bellcrown","cache pickup bypasses auto salvage")
+	for i in 50:
+		check(not ITEMS.base_by_id(ITEMS.roll(a,15,3).base_id).get("league_only",false),"exclusive bases not in ordinary drops")
 
 	# Combat math: deterministic comparable packets/resolution.
 	var stats:=STATS.DEFAULTS.duplicate(true)
@@ -456,6 +486,29 @@ func _run()->void:
 	for i in 50: scene._update_projectiles(1.0/60.0)
 	check(test_target.hp<1000 and second.hp<1000,"live projectile redirects with chain support")
 	scene.state.links["lance"]=[]
+	# Both skills run their live mechanics, including repeat field pulses.
+	scene.cooldowns.clear()
+	scene.focus=scene.stats.max_focus
+	test_target.position=scene.hero.position+Vector3(0,0,-3)
+	second.position=scene.hero.position+Vector3(0,0,-6)
+	test_target.hp=1000;second.hp=1000
+	scene.state.bind_skill(0,"fault")
+	scene._cast("arc")
+	check(test_target.hp<1000 and second.hp<1000,"faultline hits two aligned targets")
+	scene.state.bind_skill(1,"censer")
+	scene.state.links["censer"]=["lingering"]
+	scene.cooldowns.clear()
+	scene.focus=scene.stats.max_focus
+	scene._cast("lance")
+	check(scene.fields.size()==1,"censer creates persistent field")
+	var pre_pulse:float=test_target.hp
+	scene._update_fields(0.01)
+	var post_pulse:float=test_target.hp
+	scene._update_fields(0.65)
+	check(post_pulse<pre_pulse and test_target.hp<post_pulse,"field damage repeats on interval")
+	scene._update_fields(0.65)
+	scene._update_fields(0.65)
+	check(scene.fields.is_empty(),"four-pulse field expires")
 
 	scene.stats.ward=25.0
 	scene.ward=25.0
@@ -482,6 +535,7 @@ func _run()->void:
 	check(scene.state.depth==old_depth+1 and not scene.gate_open,"new depth")
 	check(not scene.world.tiles.is_empty() and scene.world.zone_name!="The Broken Court" and scene.enemies.size()>18,"live procedural dungeon generated")
 	check(scene.hero.position.distance_to(scene.world.start_pos)<0.01,"dungeon entry uses generated spawn")
+	check(scene.world.exit_barrier.collision_layer!=0 and scene.world.exit_barrier.visible,"exit chamber physically sealed")
 	var boss_enemy
 	for e in scene.enemies:
 		if e.kind=="guardian": boss_enemy=e
@@ -499,6 +553,7 @@ func _run()->void:
 	while scene.kills<scene.world.required_kills:
 		scene._kill(scene.enemies[0])
 	check(scene.gate_open and not scene.enemies.is_empty(),"75 percent quota and guardian opens gate without full clear")
+	check(scene.world.exit_barrier.collision_layer==0 and not scene.world.exit_barrier.visible,"gate barrier removed with objectives")
 	scene.hero.position=scene.world.gate_pos
 	scene._physics_process(0.016)
 	check(scene.hud.modal=="descent","live gate opens route selection")
@@ -508,6 +563,53 @@ func _run()->void:
 	await process_frame
 	check(scene.state.depth==old_depth+1 and scene.state.route==2 and scene.state.expedition==2 and not scene.gate_open,"replay regenerates with selected risk")
 	check(scene.world.risk.health==DUNGEONS.ROUTES[2].health,"live route modifier applied")
+
+	# Run a real three-stage Oath without affecting ordinary floor progress.
+	scene.hero.position=scene.world.layout.oath_pos
+	for e in scene.enemies.duplicate():
+		if scene._distance(e.position,scene.world.layout.oath_pos)<7.0: scene._kill(e)
+	var regular_kills:int=scene.kills
+	scene.hud.modal="oath"
+	scene._oath_action("start",-1)
+	check(scene.oath_stage==1 and scene.oath_remaining==3,"live bell summons first wave")
+	for stage in range(1,4):
+		for e in scene.enemies.duplicate():
+			if e.encounter=="oath": scene._kill(e)
+		check(scene.oath_remaining==0 and scene.kills==regular_kills,"Oath kills never count toward dungeon quota")
+		scene.hud.modal="oath"
+		if stage<3: scene._oath_action("escalate",-1)
+	scene._oath_action("bank",-1)
+	check(scene.oath_banked and scene.state.oath_seals==6,"live oath bank awards six seals")
+	var exp:int=scene.state.expedition
+	scene._build_zone()
+	scene.hud.modal="oath"
+	scene._oath_action("enter",-1)
+	await process_frame
+	await process_frame
+	check(scene.in_arena and scene.world.arena_mode and scene.state.oath_seals==0 and scene.state.expedition==exp,"separate arena preserves expedition and spends seals")
+	var pinnacle=scene.arena_boss
+	check(pinnacle!=null and pinnacle.boss_style=="bellkeeper" and pinnacle.max_hp>1000,"pinnacle boss distinct stats")
+	if pinnacle!=null:
+		pinnacle._prepare_attack(scene.hero.position,Vector3.FORWARD)
+		var radius1:float=pinnacle.strike_radius
+		pinnacle._prepare_attack(scene.hero.position,Vector3.FORWARD)
+		check(pinnacle.strike_radius!=radius1,"pinnacle patterns alternate")
+		for phase in range(1,3):
+			check(not scene._deal_enemy_damage(pinnacle,999999) and pinnacle.shielded and scene.arena_phase==phase and scene.arena_shield==2,"massive hit stops at phase threshold")
+			var sealed_hp:float=pinnacle.hp
+			scene._deal_enemy_damage(pinnacle,999999)
+			check(near(pinnacle.hp,sealed_hp),"sealed boss immune including damage over time")
+			for e in scene.enemies.duplicate():
+				if e.encounter=="seal": scene._kill(e)
+			check(not pinnacle.shielded and scene.arena_shield==0,"attendant deaths unseal boss")
+		check(scene._deal_enemy_damage(pinnacle,999999),"final phase can be defeated")
+		scene._kill(pinnacle)
+		check(scene.arena_done and scene.gate_open and scene.state.pinnacle_wins==1 and scene.state.oath_cache.size()==5,"pinnacle victory cache and return gate")
+	scene.hud.modal="oath"
+	scene._oath_action("return",-1)
+	await process_frame
+	await process_frame
+	check(not scene.in_arena and scene.state.expedition==exp and scene.state.depth==old_depth+1,"arena return does not advance dungeon")
 
 	scene._apply_player_damage(99999)
 	check(scene.hp==0 and scene.hud.modal=="death","death recovery")

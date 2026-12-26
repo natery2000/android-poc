@@ -38,30 +38,39 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int)->Diction
 	var risk:=route_def(route)
 	var rooms:Array[Vector2i]=[START_ROOM]
 	var edges:Array=[]
-	# Three initial exits guarantee a real branched topology, not a linear hall.
+	# Reserve a true terminal chamber and its guardian before growing the
+	# exploration graph. Both are kept outside the ordinary room frontier.
+	var exit_room:=Vector2i(0 if rng.randi_range(0,1)==0 else 2,0)
+	var boss_room:=Vector2i(1,0) if rng.randi_range(0,1)==0 else exit_room+Vector2i(0,1)
 	for step in [Vector2i(-1,0),Vector2i(1,0),Vector2i(0,-1)]:
 		rooms.append(START_ROOM+step)
 		edges.append([START_ROOM,START_ROOM+step])
-	var target:=clampi(7+floori(float(depth-2)/3.0)+int(route>0),7,9)
+	var target:=clampi(7+floori(float(depth-2)/3.0)+int(route>0),7,9)-2
 	while rooms.size()<target:
 		var frontier:Array=[]
 		for room in rooms:
 			for step in STEP:
 				var next:Vector2i=room+step
-				if next.x>=0 and next.x<3 and next.y>=0 and next.y<3 and next not in rooms: frontier.append([room,next])
+				if next.x>=0 and next.x<3 and next.y>=0 and next.y<3 and next not in rooms and next!=boss_room and next!=exit_room: frontier.append([room,next])
 		if frontier.is_empty(): break
 		var edge:Array=frontier[rng.randi_range(0,frontier.size()-1)]
 		rooms.append(edge[1])
 		edges.append(edge)
 	var distance:Dictionary={START_ROOM:0}
-	var parent:Dictionary={}
-	# The edges are appended in discovery order, so parents precede children.
-	for edge in edges:
-		distance[edge[1]]=int(distance[edge[0]])+1
-		parent[edge[1]]=edge[0]
-	var boss_room:=START_ROOM
+	for edge in edges: distance[edge[1]]=int(distance[edge[0]])+1
+	var approach:=START_ROOM
+	var approach_distance:=-1
 	for room in rooms:
-		if int(distance[room])>int(distance[boss_room]): boss_room=room
+		if (room-boss_room).length_squared()==1 and int(distance[room])>approach_distance:
+			approach=room
+			approach_distance=int(distance[room])
+	# At least one of the guaranteed initial branches borders the boss.
+	var trial_rooms:Array=rooms.filter(func(room): return room!=START_ROOM)
+	var oath_room:Vector2i=trial_rooms[rng.randi_range(0,trial_rooms.size()-1)]
+	rooms.append(boss_room)
+	edges.append([approach,boss_room])
+	rooms.append(exit_room)
+	edges.append([boss_room,exit_room])
 	var tiles:Dictionary={}
 	for room in rooms:
 		var origin:=center(room)
@@ -77,7 +86,7 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int)->Diction
 	var spawn:Array[Dictionary]=[]
 	var elite_candidates:Array[int]=[]
 	for room in rooms:
-		if room==START_ROOM: continue
+		if room==START_ROOM or room==exit_room: continue
 		var origin:=center(room)
 		var positions:=[Vector2i(0,-1),Vector2i(-1,0),Vector2i(1,0),Vector2i(-1,-1),Vector2i(1,-1),Vector2i(0,1),Vector2i(-1,1),Vector2i(1,1)]
 		var amount:=4+mini(1,floori(float(depth)/4.0))+int(risk.pack)
@@ -98,8 +107,11 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int)->Diction
 	boss_pos.y=0.08
 	spawn.append({"pos":boss_pos,"kind":"guardian","elite":false,"boss_style":biome.boss,"room":boss_room})
 	var start:=world_pos(center(START_ROOM)+Vector2i(0,1))
-	var gate:=world_pos(center(boss_room)+Vector2i(0,-2))
-	return {"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
+	var gate:=world_pos(center(exit_room))
+	var oath_pos:=world_pos(center(oath_room))
+	var exit_lock:=world_pos(center(boss_room)).lerp(world_pos(center(exit_room)),0.5)
+	var exit_dir:=exit_room-boss_room
+	return {"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"exit_room":exit_room,"exit_lock":exit_lock,"exit_dir":exit_dir,"oath_room":oath_room,"oath_pos":oath_pos,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
 
 static func line_open(tiles:Dictionary,a:Vector3,b:Vector3)->bool:
 	if tiles.is_empty(): return true

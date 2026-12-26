@@ -25,6 +25,9 @@ const BASES := [
 	{"id":"crown_of_coals","name":"Crown of Coals","slot":"head","stats":{"armor":5,"max_health":8},"implicit":{"physical_to_fire":0.35,"fire_inc":0.15}},
 	{"id":"mantle_of_echoes","name":"Mantle of Echoes","slot":"armor","stats":{"ward":14,"max_focus":10},"implicit":{"chain_count":1,"recovery_inc":0.10}},
 	{"id":"sages_lantern","name":"Sage's Lantern","slot":"offhand","stats":{"ward":7,"spell_power":3},"implicit":{"skill_rank_bonus":1,"area_inc":0.25}},
+	{"id":"bellchain","name":"Brazen Bellchain","slot":"charm","stats":{"max_focus":12,"life_regen":0.8},"implicit":{"area_inc":0.18,"cost_reduction":0.08},"league_only":true},
+	{"id":"oathband","name":"Votive Band","slot":"ring","stats":{"ward":9,"power":3},"implicit":{"leech":0.035,"void_res":0.10},"league_only":true},
+	{"id":"bellcrown","name":"Uncrowned Diadem","slot":"head","stats":{"ward":14,"armor":8},"implicit":{"skill_rank_bonus":1,"recovery_inc":0.12},"league_only":true},
 ]
 const AFFIXES := [
 	{"id":"force","name":"Keen","stat":"power","min":2,"max":5,"side":"prefix","group":"power","level":1,"weight":100,"slots":["*"]},
@@ -188,7 +191,9 @@ static func rebuild(item:Dictionary)->Dictionary:
 static func roll(rng:RandomNumberGenerator,depth:int,forced_rarity:=-1,forced_base:="")->Dictionary:
 	var level:=clampi(depth,1,500)
 	var base:=base_by_id(forced_base)
-	if base.is_empty(): base=BASES[rng.randi_range(0,BASES.size()-1)]
+	if base.is_empty():
+		var pool:=BASES.filter(func(b): return not b.get("league_only",false))
+		base=pool[rng.randi_range(0,pool.size()-1)]
 	var rarity:=rarity_for(rng,level) if forced_rarity<0 else clampi(forced_rarity,0,3)
 	var item:Dictionary={"schema":2,"id":str(rng.randi())+"-"+str(rng.randi()),"base_id":base.id,"slot":base.slot,"rarity":rarity,"level":level,"affixes":[]}
 	for i in _target_count(rarity,rng):

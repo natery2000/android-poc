@@ -57,7 +57,7 @@ func _render() -> void:
 		quit(1)
 		return
 	scene.hud.modal="talents"
-	scene.state.allocated=["origin","steel","veil","stride","clarity","hastecast"]
+	scene.state.allocated=["origin","steel","veil","stride","clarity","well","confluence","archivist"]
 	scene.state.points=3
 	scene.hud.talent_sel="archivist"
 	if not await _capture("res://build/preview-talents.png"):
@@ -81,6 +81,23 @@ func _render() -> void:
 	scene.hud.modal="descent"
 	scene.hud.route_selection=1
 	if not await _capture("res://build/preview-descent.png"):
+		quit(1)
+		return
+	scene.hud.modal="oath"
+	scene.state.oath_seals=6
+	scene._refresh_hud()
+	if not await _capture("res://build/preview-oath.png"):
+		quit(1)
+		return
+	scene._oath_action("enter",-1)
+	for i in 3: await process_frame
+	if not scene.in_arena or not scene.world.arena_mode:
+		printerr("Preview did not enter Belfry")
+		quit(1)
+		return
+	scene.hero.position=Vector3(0,0.15,1)
+	scene._camera_follow(1.0)
+	if not await _capture("res://build/preview-belfry.png"):
 		quit(1)
 		return
 	print("Game, item rolls, bulk salvage, stats, skills, talents, dungeon and descent captured")

@@ -2,6 +2,17 @@
 
 An offline isometric loot-driven ARPG in Godot 4.8, with original world, terminology, assets and mechanics. The Signal Foundry prototype is preserved in `archive/signal-foundry-poc`.
 
+## Milestone 0.6 — The Bellkeeper’s Oath
+
+- **Boss and descent:** every generated dungeon ends in a dedicated exit chamber with exactly one entrance, through the guardian chamber. The iron barrier physically blocks the final room until the guardian and 75% ordinary-enemy quota are complete. The introductory open court remains a separate tutorial.
+- **Disciplines:** 70 nodes organized into 12 logical paths within Iron (Guard, Vitality, Strike), Veil (Focus, Spellcraft, Ward), Trail (Agility, Precision, Projectiles), and Elements (Fire, Frost, Storm). All previous IDs remain, but their prerequisites have been rearranged. Schema 6 refunds existing allocations once, at no cost, preserving total earned points, levels, gear, other progress and character slots. Overview cards show investment by path.
+- **Faultline (level 3):** long directional ground attack, damages up to eight aligned targets, stops at walls; Fracture widens the fissure by 55% with a 10% damage penalty.
+- **Censer’s Vigil (level 4):** automatically targets nearby enemies with a stationary fire/void field (3 pulses at 0.65s intervals, up to two concurrent fields). Afterglow adds a fourth pulse at 8% less damage per hit and 15% higher cost. First-hit damage estimates are per pulse, not total sustained DPS.
+- **Bellkeeper’s Oath:** one optional bell in an ordinary chamber per generated expedition from depth 2, marked gold on the explored minimap. Clear foes near the bell then open OATH and Ring Bell. Three progressively tougher waves of 3/4/5 foes. Bank after any cleared wave (1/3/6 Oath Seals, 1/2/3 cached gear, crafting materials) or risk the unbanked rewards on the next wave. The deepest vow guarantees an exclusive rare base. Death, relaunch or leaving forfeits unbanked rewards; the spent bell does not reset until a new expedition. Trial foes do not count toward dungeon quota or regular XP/loot.
+- **The Hollow Belfry:** spend six seals from an untouched dungeon entrance. Dedicated arena; the Uncrowned Bellkeeper has three alternating telegraphs, escalating attacks and two invulnerability phases (70% and 35%) that require killing two attendants each. Victory caches two Mythic items, including an exclusive Uncrowned Diadem. Return to the same depth/route/seed. Death or relaunch forfeits entry, and returns to the dungeon. No arena XP/normal drops. Challenge scales with dungeon depth (minimum 6).
+- **Reward cache:** 16 persistent slots, explicit claim to bag, bypasses auto-salvage. New trials/arena require enough free cache slots. Three league-only bases are never ordinary ground drops and can be crafted normally after claiming.
+- Signed APK version code 6; schema 6 (migrates versions 1–5). Debug build retains the original package and pinned owner certificate. Combat balance still needs real-device tuning.
+
 ## Milestone 0.5 — Character Workshop
 
 - **Safe entrances:** no generated enemies in the dungeon entry room; the introductory court's entrance pack moved out. Monsters may still pursue the player once combat begins.
@@ -50,7 +61,7 @@ The next build-diversity milestone preserves 0.1/0.2 progression and replaces th
 
 ### Equipment and crafting
 
-- 23 item bases, 8 slots (weapon, offhand, head, armor, hands, feet, charm, ring), 44 explicit affix definitions, built-in implicits, 36 inventory slots.
+- 26 item bases, 8 slots (weapon, offhand, head, armor, hands, feet, charm, ring), 44 explicit affix definitions, built-in implicits, 36 inventory slots.
 - Affixes have weighted eligibility by slot, minimum item level, modifier group, prefix/suffix, and five progressively stronger weighted tiers (displayed T5/T4/T3/T2/T1) unlocked at item levels 1/4/7/10/13. Mod groups are mutually exclusive. Common has no affixes, Fine has 1 prefix and 1 suffix maximum, Rare/Mythic have 3 of each maximum; higher rarities normally generate more mods. Item level scales with depth and character level.
 - Three currencies: dust from kills/salvage, shards from fine+ salvage and kills, sigils from rare+ salvage and guardians.
 - **Temper** (5 dust) rerolls all explicit modifiers at the same rarity.
@@ -58,7 +69,7 @@ The next build-diversity milestone preserves 0.1/0.2 progression and replaces th
 - **Refine** (1 shard) rerolls numeric values on existing tiers without changing mod identities.
 - **Ascend** (1 sigil) raises rarity and adds eligible mods, retaining existing mods.
 - All crafts preserve item identity/base/level/implicit and are transactional: invalid actions cannot spend currency. Inspect base values, implicits, explicit mod sides/tiers, equipment and stats; equip or remove non-weapon gear.
-- Save schema 5 migrates schemas 1, 2, 3 and 4 item identities, existing roll values, character level, XP, talents and inventory. The same local save path is used, mastery and skill links are saved, full precision is serialized and derived item values validated. Death or relaunch resets the current encounter, not character progress.
+- Save schema 6 migrates schemas 1–5 item identities, existing roll values, character level, XP, talent points and inventory. The same local save path is used, mastery and skill links are saved, full precision is serialized and derived item values validated. Death or relaunch resets the current encounter, not character progress.
 
 ### Controls
 

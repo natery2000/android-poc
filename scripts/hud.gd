@@ -17,6 +17,10 @@ signal restart_requested
 signal route_requested(route:int,replay:bool)
 signal menu_requested
 signal profile_requested(slot:int,reset:bool)
+signal oath_requested(action:String,index:int)
+var oath_info:Dictionary={}
+var map_oath:=Vector2(INF,INF)
+var cache_page:=0
 var active_slot:=0
 var confirm_slot:=-1
 var profile_rows:Array=[]
@@ -151,6 +155,7 @@ func _toggle(which:String)->void:
 	if OS.is_debug_build() and modal=="bag": print("GRAVENWAKE_BAG")
 	if OS.is_debug_build() and modal=="skills": print("GRAVENWAKE_SKILLBOOK")
 	if OS.is_debug_build() and modal=="talents": print("GRAVENWAKE_TREE")
+	if OS.is_debug_build() and modal=="oath": print("GRAVENWAKE_OATH_PANEL")
 	steer=Vector2.ZERO;finger=-100;held.clear()
 	selection=-1
 	equipped_slot=""
@@ -185,7 +190,11 @@ func _press(point:Vector2,index:int)->bool:
 		if t.rect.has_point(point):
 			var action:String=t.action
 			match action:
-				"bag","talents","skills": _toggle(action)
+				"bag","talents","skills","oath": _toggle(action)
+				"oath_action": oath_requested.emit(str(t.value),-1)
+				"oath_claim": oath_requested.emit("claim",int(t.value))
+				"cache_prev": cache_page=maxi(0,cache_page-1)
+				"cache_next": cache_page+=1
 				"close": _close_modal()
 				"menu": menu_requested.emit()
 				"switch_slot": profile_requested.emit(int(t.value),false)
@@ -236,7 +245,9 @@ func _press(point:Vector2,index:int)->bool:
 						compare_report.clear();compare_page=0
 						if action in ["equip","salvage"]: selection=-1
 				"talent_select": talent_sel=str(t.value)
-				"talent_group": talent_group=str(t.value)
+				"talent_group":
+					talent_group=str(t.value)
+					if TALENTS.find(talent_sel).group not in [talent_group,"core"] and talent_group!="all": talent_sel="origin"
 				"talent":talent_requested.emit(str(t.value))
 				"refund":talent_refund_requested.emit(str(t.value))
 				"skill_slot":skill_slot=int(t.value)
@@ -304,10 +315,20 @@ func _draw()->void:
 	if hit_flash>0:
 		draw_rect(Rect2(1,1,w-2,h-2),Color(0.95,0.18,0.1,hit_flash*0.38),false,8)
 	_panel(Rect2(w/2-130,18,260,62))
-	_center_text("CLEARED  %d / %d" % [total-alive,required],Vector2(w/2,42),17,GOLD)
+	var arena:bool=oath_info.get("arena",false)
+	var wave:int=oath_info.get("stage",0)
+	var remaining:int=oath_info.get("remaining",0)
+	var objective_header:="CLEARED  %d / %d" % [total-alive,required]
+	if arena: objective_header="BELFRY  •  PHASE %d / 3" % (int(oath_info.get("phase",0))+1)
+	elif remaining>0: objective_header="OATH %d  •  %d FOES" % [wave,remaining]
+	_center_text(objective_header,Vector2(w/2,42),17,GOLD)
 	var objective:="GATE OPEN" if gate_open else (zone_name if map_tiles.is_empty() else ("GUARDIAN SLAIN" if boss_defeated else "GUARDIAN REQUIRED"))
+	if arena: objective="RETURN OPEN" if gate_open else ("BREAK BOTH SEALS" if int(oath_info.get("seal",0))>0 else "DEFEAT THE BELLKEEPER")
+	elif wave>0 and remaining==0 and not oath_info.get("banked",false): objective="OATH READY TO BANK"
 	_center_text(objective,Vector2(w/2,64),12,TEAL if gate_open else MUTED)
 	_button(Rect2(330,18,85,42),"MENU","menu")
+	_button(Rect2(421,18,83,42),"OATH","oath")
+	if oath_info.get("safe",false) and state.can_begin_oath() or wave>0 and remaining==0 and not oath_info.get("banked",false): draw_rect(Rect2(421,18,83,42),GOLD,false,2)
 	_button(Rect2(w-335,18,100,42),"SKILLS","skills")
 	_button(Rect2(w-228,18,100,42),"GEAR  "+str(state.inventory.size()),"bag")
 	_button(Rect2(w-121,18,103,42),"TALENTS "+str(state.points),"talents")
@@ -345,6 +366,9 @@ func _draw()->void:
 	elif modal=="descent":
 		ui_targets.clear()
 		_draw_descent()
+	elif modal=="oath":
+		ui_targets.clear()
+		_draw_oath()
 	elif modal=="auto":
 		ui_targets.clear()
 		_draw_auto()
@@ -377,13 +401,17 @@ func _minimap(center:Vector2)->void:
 	for p in minimap_loot:
 		draw_circle(center+p*2.45,2.7,GOLD)
 	draw_circle(center+map_gate*2.45,4,TEAL if gate_open else MUTED)
+	if is_finite(map_oath.x) and seen_tiles.has(Vector2i(roundi(map_oath.x/2),roundi(map_oath.y/2))):
+		var p:=center+map_oath*2.45
+		draw_colored_polygon(PackedVector2Array([p+Vector2(0,-5),p+Vector2(5,0),p+Vector2(0,5),p+Vector2(-5,0)]),GOLD if state.oath_attempted!=state.expedition else MUTED)
+
 	draw_circle(center+minimap_player*2.45,4.5,Color.WHITE)
 
 func _draw_skill(id:String)->void:
 	var p:Vector2=skill_centers[id]
 	var r:float=skill_radii[id]
 	var actual:String=state.action_skill(id)
-	var color:Color={"arc":RED,"lance":GOLD,"dash":TEAL,"tonic":Color("#9fd093"),"rime":Color("#9ad8fb"),"storm":Color("#f0d376"),"barbs":Color("#aac797"),"gloam":Color("#c1a0e3"),"maul":Color("#c1b09a"),"cinder":Color("#df8d59")}[actual]
+	var color:Color={"arc":RED,"lance":GOLD,"dash":TEAL,"tonic":Color("#9fd093"),"rime":Color("#9ad8fb"),"storm":Color("#f0d376"),"barbs":Color("#aac797"),"gloam":Color("#c1a0e3"),"maul":Color("#c1b09a"),"cinder":Color("#df8d59"),"fault":Color("#d1ac86"),"censer":Color("#e6ad74")}[actual]
 	draw_circle(p,r,Color(0.055,0.09,0.13,0.91))
 	draw_arc(p,r,0,TAU,48,color,2.4,true)
 	if actual in ["arc","maul"]:
@@ -399,6 +427,13 @@ func _draw_skill(id:String)->void:
 		for i in 6:
 			var a:=TAU*i/6
 			draw_line(p,p+Vector2(cos(a),sin(a))*22,color,3,true)
+		draw_circle(p,4,color)
+	elif actual=="fault":
+		draw_polyline(PackedVector2Array([p+Vector2(-20,19),p+Vector2(-7,5),p+Vector2(1,7),p+Vector2(0,-5),p+Vector2(19,-21)]),color,4,true)
+		draw_line(p+Vector2(0,-5),p+Vector2(-13,-13),color,2,true)
+	elif actual=="censer":
+		draw_arc(p,19,0,TAU,32,color,3,true)
+		draw_arc(p,10,0,TAU,24,color,2,true)
 		draw_circle(p,4,color)
 	elif actual=="storm":
 		draw_polyline(PackedVector2Array([p+Vector2(4,-23),p+Vector2(-12,0),p+Vector2(5,-2),p+Vector2(-5,23)]),color,5,true)
@@ -608,10 +643,10 @@ func _draw_skills()->void:
 		var def:Dictionary=BOOK.ACTIVE[i]
 		var id:String=def.id
 		var owned:bool=BOOK.learned(id,state.level)
-		var row:=Rect2(x,y+15+i*52,440,46)
+		var row:=Rect2(x,y+15+i*44,440,41)
 		draw_style_box(small_style,row)
 		_fit_text(COMBAT.SKILLS[id].name,row.position+Vector2(12,19),17,268,INK if owned else MUTED)
-		_fit_text(def.desc,row.position+Vector2(12,37),12,300,MUTED)
+		_fit_text(def.desc,row.position+Vector2(12,34),12,300,MUTED)
 		_text("RANK %d" % state.skill_rank(id) if owned else "LEVEL %d" % def.level,row.position+Vector2(349,25),12,GOLD if owned else MUTED)
 		if id==state.loadout[skill_slot]: draw_rect(row,GOLD,false,2)
 		if owned: ui_targets.append({"rect":row,"action":"skill_bind","value":id})
@@ -628,6 +663,10 @@ func _draw_skills()->void:
 	_text("Focus %.1f  •  Cooldown %.2fs  •  Avg. hit %.1f" % [plan.cost,plan.cooldown,COMBAT.estimate_plan(plan)],Vector2(rx,y+57),15,INK)
 	if skill=="storm":
 		_text("Targets %d  •  Hop damage %.0f%%  •  Range %.1f" % [int(plan.chain)+1,float(plan.hop_factor)*100.0,plan.range],Vector2(rx,y+79),14,MUTED)
+	elif skill=="fault":
+		_text("Reach %.1f   •   Width %.1f   •   Up to 8 targets" % [plan.range,float(plan.wave_width)*2],Vector2(rx,y+79),14,MUTED)
+	elif skill=="censer":
+		_text("%d pulses   •   Radius %.1f   •   %.2fs interval" % [plan.pulses,plan.field_radius,plan.pulse_interval],Vector2(rx,y+79),14,MUTED)
 	else:
 		_text("Shots %d  /  Pierce %d  /  Chain %d  /  Range %.1f" % [plan.projectiles,plan.pierce,plan.chain,plan.range],Vector2(rx,y+79),14,MUTED)
 	_text("SUPPORTS — TAP TO LINK / UNLINK",Vector2(rx,y+107),14,GOLD)
@@ -635,14 +674,14 @@ func _draw_skills()->void:
 		var support:Dictionary=BOOK.SUPPORTS[i]
 		var col:=i%2
 		var row:=floori(i/2.0)
-		var rect:=Rect2(rx+col*285,y+118+row*43,275,40)
+		var rect:=Rect2(rx+col*285,y+118+row*38,275,36)
 		var owned:bool=int(support.level)<=state.level
 		var eligible:bool=BOOK.eligible(skill,support.id,state.level)
 		var linked_here:bool=support.id in linked
 		draw_style_box(small_style,rect)
 		var color:=GOLD if linked_here else (INK if eligible else MUTED)
 		_text(support.name,rect.position+Vector2(9,17),15,color)
-		_fit_text(support.desc,rect.position+Vector2(9,33),12,255,color)
+		_fit_text(support.desc,rect.position+Vector2(9,31),12,255,color)
 		if not owned: _text("LV "+str(support.level),rect.position+Vector2(223,17),11,MUTED)
 		elif not eligible: _text("—",rect.position+Vector2(249,17),13,MUTED)
 		if linked_here: draw_rect(rect,GOLD,false,2)
@@ -652,46 +691,70 @@ func _draw_skills()->void:
 
 func _draw_talents()->void:
 	var r:=_modal_background("DISCIPLINES   /   %d POINTS" % state.points)
-	var groups:=["all","iron","veil","trail"]
+	var groups:=["all","iron","veil","trail","elements"]
 	for i in groups.size():
 		var group:String=groups[i]
-		var rect:=Rect2(r.position.x+30+i*125,r.position.y+62,117,38)
+		var rect:=Rect2(r.position.x+30+i*117,r.position.y+62,109,38)
 		_button(rect,"OVERVIEW" if group=="all" else group.to_upper(),"talent_group",group)
 		if talent_group==group: draw_rect(rect,GOLD,false,2)
-	_text("Gold: owned   •   Bright: available   •   Gray: locked",Vector2(r.position.x+555,r.position.y+86),13,MUTED)
+	_text("Gold: owned  •  Bright: available  •  Gray: locked",Vector2(r.position.x+630,r.position.y+86),13,MUTED)
+	var colors:Dictionary={"core":GOLD,"iron":Color("#d19a75"),"veil":Color("#9dbbe2"),"trail":Color("#b1cb93"),"elements":Color("#d1a4e6")}
 	var coords:Dictionary={}
 	var center:=r.get_center().x
 	var origin_y:=r.position.y+124
-	var step_x:=(r.size.x-140)/8.0 if talent_group=="all" else 270.0
+	var step_x:=270.0
 	var step_y:=54.0
-	var base_col:float=4 if talent_group=="all" else float({"iron":1,"veil":4,"trail":7}.get(talent_group,4))
-	var node_width:=minf(110,step_x-8) if talent_group=="all" else 244.0
-	for node in TALENTS.NODES:
-		if talent_group!="all" and node.group not in [talent_group,"core"]: continue
-		coords[node.id]=Vector2(center if node.id=="origin" else center+(float(node.col)-base_col)*step_x,origin_y+float(node.row)*step_y)
-	for node in TALENTS.NODES:
-		if not coords.has(node.id): continue
-		for requirement in node.requires+node.any:
-			if coords.has(requirement):
-				var both:bool=node.id in state.allocated and requirement in state.allocated
-				draw_line(coords[requirement],coords[node.id],GOLD if both else Color("#625b50"),3 if both else 1.5,true)
+	var node_width:=244.0
+	var base_col:float=float({"iron":1,"veil":4,"trail":7,"elements":10}.get(talent_group,4))
+	coords["origin"]=Vector2(center,origin_y)
+	if talent_group=="all":
+		for i in range(1,groups.size()):
+			var group:String=groups[i]
+			var col:=Rect2(r.position.x+28+(i-1)*269,r.position.y+184,253,337)
+			draw_line(Vector2(center,origin_y+19),Vector2(col.get_center().x,col.position.y),Color("#625b50"),2,true)
+			draw_style_box(small_style,col)
+			draw_rect(col,colors[group],false,2)
+			_center_text(group.to_upper(),Vector2(col.get_center().x,col.position.y+30),19,colors[group])
+			for li in 3:
+				var lane:String=TALENTS.GROUPS[group][li]
+				var nodes:Array=TALENTS.NODES.filter(func(n): return n.group==group and n.lane==lane)
+				var count:int=nodes.filter(func(n): return n.id in state.allocated).size()
+				var y:=col.position.y+65+li*71
+				_text(lane,Vector2(col.position.x+14,y),17,INK)
+				_text("%d/%d" % [count,nodes.size()],Vector2(col.end.x-53,y),13,MUTED)
+				_bar(Rect2(col.position.x+14,y+10,col.size.x-28,6),float(count)/nodes.size(),colors[group])
+				_fit_text(nodes[-1].name,Vector2(col.position.x+14,y+35),13,col.size.x-26,MUTED)
+			_button(Rect2(col.position.x+12,col.end.y-57,col.size.x-24,41),"EXPLORE","talent_group",group)
+	else:
+		for node in TALENTS.NODES:
+			if node.group!=talent_group: continue
+			coords[node.id]=Vector2(center+(float(node.col)-base_col)*step_x,origin_y+float(node.row)*step_y)
+		for node in TALENTS.NODES:
+			if not coords.has(node.id): continue
+			for requirement in node.requires+node.any:
+				if coords.has(requirement):
+					var both:bool=node.id in state.allocated and requirement in state.allocated
+					draw_line(coords[requirement],coords[node.id],GOLD if both else Color("#625b50"),3 if both else 1.5,true)
+		for i in 3:
+			var x:=center+(i-1)*step_x
+			draw_rect(Rect2(x-85,origin_y+23,170,17),BG)
+			_center_text(str(TALENTS.GROUPS[talent_group][i]).to_upper(),Vector2(x,origin_y+36),12,colors[talent_group])
 	for node in TALENTS.NODES:
 		if not coords.has(node.id): continue
 		var point:Vector2=coords[node.id]
 		var rect:=Rect2(point-Vector2(node_width*0.5,20),Vector2(node_width,40))
 		var owned:bool=node.id in state.allocated
 		var connected:=TALENTS.can_allocate(node.id,state.allocated,1)
-		var group_color:Color={"core":GOLD,"iron":Color("#d19a75"),"veil":Color("#9dbbe2"),"trail":Color("#b1cb93")}[node.group]
+		var group_color:Color=colors[node.group]
 		var available:bool=connected and state.points>0
 		draw_style_box(small_style,rect)
 		if owned: draw_rect(rect.grow(-2),Color(0.48,0.35,0.13,0.32))
 		draw_rect(rect,GOLD if owned else (group_color if available else Color("#535650")),false,2 if owned or available else 1)
 		if talent_sel==node.id: draw_rect(rect.grow(3),TEAL,false,2)
 		var color:Color=GOLD if owned else (INK if available else MUTED)
-		var label:String=node.name
-		if node.major: label="◆ "+label
-		_fit_text(label,rect.position+Vector2(7,17 if talent_group!="all" else 24),14 if talent_group!="all" else 12,rect.size.x-14,color)
-		if talent_group!="all": _fit_text(node.desc,rect.position+Vector2(7,33),11,rect.size.x-14,MUTED)
+		var label:String=("◆ " if node.major else "")+node.name
+		_fit_text(label,rect.position+Vector2(7,17),14,rect.size.x-14,color)
+		_fit_text(node.desc,rect.position+Vector2(7,33),11,rect.size.x-14,MUTED)
 		ui_targets.append({"rect":rect,"action":"talent_select","value":node.id})
 	var selected:=TALENTS.find(talent_sel)
 	if selected.is_empty(): selected=TALENTS.find("origin")
@@ -714,6 +777,70 @@ func _draw_talents()->void:
 	_fit_text(status,Vector2(x,y+42),13,r.size.x-414,TEAL if selected.id in state.allocated or TALENTS.can_allocate(selected.id,state.allocated,state.points) else MUTED)
 	_button(Rect2(r.end.x-342,y+11,154,42),"REFUND 1D","refund",selected.id,state.dust>=1 and TALENTS.can_refund(selected.id,state.allocated))
 	_button(Rect2(r.end.x-176,y+11,154,42),"ALLOCATE","talent",selected.id,TALENTS.can_allocate(selected.id,state.allocated,state.points))
+
+func _draw_oath()->void:
+	var r:=_modal_background("THE BELLKEEPER’S OATH")
+	var x:=r.position.x+30
+	var y:=r.position.y+85
+	var arena:bool=oath_info.get("arena",false)
+	var stage:int=oath_info.get("stage",0)
+	var remaining:int=oath_info.get("remaining",0)
+	var banked:bool=oath_info.get("banked",false)
+	var safe:bool=oath_info.get("safe",false)
+	var save_ok:bool=oath_info.get("save_ok",false)
+	_text("OATH SEALS   %d" % state.oath_seals,Vector2(x,y),24,GOLD)
+	_text("Trials banked %d / %d   •   Belfry victories %d / %d" % [state.oath_wins,state.oath_attempts,state.pinnacle_wins,state.pinnacle_attempts],Vector2(x,y+29),15,MUTED)
+	var left:=Rect2(x,y+50,505,421)
+	_panel(left)
+	var lx:=x+17
+	var ly:=y+82
+	_text("VOWED TRIALS",Vector2(lx,ly),19,GOLD)
+	_text("One bell per dungeon, from depth 2.",Vector2(lx,ly+27),15,MUTED)
+	_text("Clear its chamber. Ring the bell to begin.",Vector2(lx,ly+49),15,MUTED)
+	for i in 3:
+		var row:=Rect2(lx,ly+66+i*51,471,45)
+		draw_style_box(small_style,row)
+		_text("VOW %d   •   %d foes" % [i+1,i+3],row.position+Vector2(10,19),15,GOLD if stage==i+1 else INK)
+		_text("%d seals  /  %d cached gear" % [state.OATH_SEALS[i],i+1],row.position+Vector2(10,37),12,MUTED)
+		if stage==i+1:
+			_text("CLEARED" if remaining==0 else "%d LEFT" % remaining,row.position+Vector2(343,26),13,TEAL)
+	var status:="Find the gold diamond on your explored map."
+	if arena: status="Trials are unavailable inside the Belfry."
+	elif banked: status="Rewards banked. Find another bell next expedition."
+	elif stage>0: status="Bank now or risk everything on the next vow." if remaining==0 else "Defeat the Vowed to unlock the decision."
+	elif state.oath_attempted==state.expedition: status="This expedition’s bell has been spent."
+	elif safe: status="Ready — ring the bell."
+	elif oath_info.get("near",false): status="Clear nearby enemies first."
+	elif state.depth<2: status="Descend to depth 2 to discover the first bell."
+	_fit_text(status,Vector2(lx,ly+235),14,470,TEAL)
+	_text("Death, departure or restart forfeits unbanked vows.",Vector2(lx,ly+258),13,MUTED)
+	if stage==0:
+		_button(Rect2(lx,ly+277,471,43),"RING BELL","oath_action","start",save_ok and safe and state.can_begin_oath())
+	else:
+		_button(Rect2(lx,ly+277,230,43),"BANK REWARDS","oath_action","bank",save_ok and not banked and remaining==0)
+		_button(Rect2(lx+241,ly+277,230,43),"NEXT VOW","oath_action","escalate",save_ok and not banked and remaining==0 and stage<3 and safe)
+	var rx:=x+525
+	_panel(Rect2(rx,y+50,535,157))
+	_text("THE HOLLOW BELFRY",Vector2(rx+16,y+79),19,GOLD)
+	_text("Pinnacle guardian • 3 phases • depth 6 minimum",Vector2(rx+16,y+104),14,MUTED)
+	_text("Enter from the untouched dungeon entrance. Death costs the seals.",Vector2(rx+16,y+125),12,MUTED)
+	if arena: _button(Rect2(rx+16,y+139,503,47),"RETURN TO EXPEDITION","oath_action","return",oath_info.get("done",false))
+	else: _button(Rect2(rx+16,y+139,503,47),"ENTER BELFRY  /  6 SEALS","oath_action","enter",save_ok and oath_info.get("can_enter",false) and state.can_begin_pinnacle())
+	_panel(Rect2(rx,y+219,535,252))
+	_text("REWARD CACHE  %d / %d" % [state.oath_cache.size(),state.CACHE_CAPACITY],Vector2(rx+16,y+246),18,GOLD)
+	_text("Direct to bag; bypasses auto-salvage.",Vector2(rx+16,y+268),12,MUTED)
+	cache_page=clampi(cache_page,0,maxi(0,ceili(float(state.oath_cache.size())/4)-1))
+	_button(Rect2(rx+432,y+227,39,32),"‹","cache_prev",null,cache_page>0)
+	_button(Rect2(rx+477,y+227,39,32),"›","cache_next",null,(cache_page+1)*4<state.oath_cache.size())
+	for i in 4:
+		var index:=cache_page*4+i
+		if index>=state.oath_cache.size(): break
+		var item:Dictionary=state.oath_cache[index]
+		var row:=Rect2(rx+16,y+279+i*43,503,39)
+		draw_style_box(small_style,row)
+		_fit_text(item.name,row.position+Vector2(9,17),15,350,ITEMS.COLORS[item.rarity])
+		_text("Item Lv %d • %s" % [item.level,ITEMS.LABELS[item.rarity]],row.position+Vector2(9,32),11,MUTED)
+		_button(Rect2(row.end.x-104,row.position.y+2,100,35),"CLAIM","oath_claim",index,save_ok and state.inventory.size()<state.CAPACITY)
 
 func _draw_auto()->void:
 	var r:=_modal_background("AUTO-SALVAGE")

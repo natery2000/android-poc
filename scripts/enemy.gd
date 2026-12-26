@@ -25,6 +25,8 @@ var tint := Color("#a5644d")
 var trigger_dist := 10.0
 var jiggle := 0.0
 var elite:=false
+var encounter:="normal"
+var shielded:=false
 var boss_style:=""
 var attack_cycle:=0
 var strike_radius:=1.8
@@ -77,9 +79,12 @@ func configure(type: String,depth: int,risk:Dictionary={},is_elite:bool=false,st
 				label_name="The Bone Regent"; max_hp*=1.18; tint=Color("#777b72"); attack_type="frost"; defenses.frost_res=0.32
 			"cloister":
 				label_name="The Veiled Prior"; max_hp*=1.08; tint=Color("#515b48"); attack_type="void"; defenses.void_res=0.35
+			"bellkeeper":
+				label_name="The Uncrowned Bellkeeper"; max_hp*=4.2; attack_damage*=1.12; tint=Color("#75644b"); defenses.void_res=0.28; defenses.block=0.06
 			"forge":
 				label_name="The Furnace Castellan"; max_hp*=1.32; tint=Color("#824d39"); attack_type="fire"; defenses.fire_res=0.38
 		if boss_style!="": reach=6.0; trigger_dist=12
+		if boss_style=="bellkeeper": reach=8.0; trigger_dist=22.0
 	max_hp*=float(risk.get("health",1.0))
 	attack_damage*=float(risk.get("damage",1.0))
 	speed*=float(risk.get("speed",1.0))
@@ -140,6 +145,13 @@ func _ready() -> void:
 	else:
 		GEO.box(visual,Vector3(0.095,0.06,0.63),iron,Vector3(0.46,0.82,-0.36))
 		GEO.box(visual,Vector3(0.24,0.07,0.08),dark,Vector3(0.46,0.82,-0.06))
+	if boss_style=="bellkeeper":
+		var bronze:=GEO.material(Color("#b49150"),0.1,0.48)
+		GEO.cylinder(visual,0.27,0.16,bronze,Vector3(0,1.78,0),8)
+		for i in 6:
+			var angle:=TAU*float(i)/6
+			GEO.box(visual,Vector3(0.08,0.30,0.08),bronze,Vector3(cos(angle)*0.24,1.94,sin(angle)*0.24))
+		GEO.cloth_panel(visual,GEO.material(Color("#62414a")),Vector3(0,0.87,0.31),0.78,1.20,0.25)
 	if elite:
 		var badge:=GEO.material(Color("#d9ab62"),0.5)
 		GEO.box(visual,Vector3(0.64,0.13,0.40),badge,Vector3(0,1.27,0))
@@ -177,6 +189,13 @@ func _prepare_attack(target:Vector3,dir:Vector3)->void:
 				strike_spell=true
 				strike_radius=3.0 if heavy else 1.7
 				windup=1.20 if heavy else 0.65
+			"bellkeeper":
+				var pattern:=attack_cycle%3
+				aimed=pattern!=1
+				strike_spell=aimed
+				strike_type=["void","physical","fire"][pattern]
+				strike_radius=[2.4,3.7,3.2][pattern]
+				windup=[0.75,1.05,1.35][pattern]
 			"forge":
 				aimed=heavy
 				strike_spell=heavy
@@ -200,6 +219,10 @@ func _prepare_attack(target:Vector3,dir:Vector3)->void:
 
 func tick(delta: float,target: Vector3,separation: Vector3,world=null) -> Dictionary:
 	if not active: return {}
+	if shielded:
+		telegraph.visible=false
+		velocity=Vector3.ZERO
+		return {}
 	var dir:=Vector3(target.x-position.x,0,target.z-position.z)
 	var dist:=dir.length()
 	if not alerted and dist>trigger_dist and windup<=0 and recovery<=0: return {}
@@ -221,7 +244,7 @@ func tick(delta: float,target: Vector3,separation: Vector3,world=null) -> Dictio
 	elif recovery>0:
 		recovery-=delta*conditions.move_factor()
 		telegraph.visible=false
-	elif dist<reach and clear and (kind!="guardian" or boss_style=="" or dist<3.5 or attack_cycle%2==1 or boss_style=="cloister"):
+	elif dist<reach and clear and (kind!="guardian" or boss_style=="" or dist<3.5 or attack_cycle%2==1 or boss_style in ["cloister","bellkeeper"]):
 		_prepare_attack(target,dir)
 	else:
 		nav_delay-=delta

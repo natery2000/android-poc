@@ -16,6 +16,19 @@ var sigils := 0
 var run_seed := 743127
 var expedition := 0
 var route := 0
+const OATH_COST:=6
+const OATH_SEALS:=[1,3,6]
+const CACHE_CAPACITY:=16
+var oath_seals:=0
+var oath_attempted:=-1
+var oath_claimed:=-1
+var oath_attempts:=0
+var oath_wins:=0
+var pinnacle_attempts:=0
+var pinnacle_wins:=0
+var pinnacle_claim_attempt:=0
+var oath_cache:Array=[]
+var refunded_tree:=false
 var locked_items: Array = []
 var auto_salvage: Array = []
 var inventory: Array = []
@@ -36,6 +49,16 @@ func initialize(seed_value := 743127) -> void:
 	run_seed = seed_value
 	expedition = 0
 	route = 0
+	oath_seals=0
+	oath_attempted=-1
+	oath_claimed=-1
+	oath_attempts=0
+	oath_wins=0
+	pinnacle_attempts=0
+	pinnacle_wins=0
+	pinnacle_claim_attempt=0
+	oath_cache.clear()
+	refunded_tree=false
 	locked_items.clear()
 	auto_salvage.clear()
 	allocated.clear()
@@ -180,6 +203,61 @@ func begin_expedition(next_route:int,replay:bool=false)->void:
 	route=clampi(next_route,0,2)
 	expedition=mini(expedition+1,1000000000)
 
+# Encounters are paid/marked at entry, rewards committed only on a bank or victory.
+# The game owns live combat; this model owns persistent economic transactions.
+func can_begin_oath()->bool:
+	return depth>=2 and oath_attempted!=expedition and oath_cache.size()<=CACHE_CAPACITY-3
+
+func begin_oath()->bool:
+	if not can_begin_oath(): return false
+	oath_attempted=expedition
+	oath_attempts+=1
+	return true
+
+func bank_oath(stage:int)->bool:
+	if stage<1 or stage>3 or oath_attempted!=expedition or oath_claimed==expedition or oath_cache.size()+stage>CACHE_CAPACITY: return false
+	oath_claimed=expedition
+	oath_wins+=1
+	oath_seals+=int(OATH_SEALS[stage-1])
+	dust+=stage*4
+	shards+=stage
+	sigils+=int(stage==3)
+	var reward_rng:=RandomNumberGenerator.new()
+	reward_rng.seed=run_seed+expedition*93683+oath_attempts*57111
+	var ilvl:=mini(500,depth+int(level/3.0)+stage)
+	for i in stage:
+		var base:String=["bellchain","oathband"][reward_rng.randi_range(0,1)] if stage==3 and i==0 else ""
+		oath_cache.append(ITEMS.roll(reward_rng,ilvl,2 if stage>=2 else 1,base))
+	return true
+
+func can_begin_pinnacle()->bool:
+	return oath_seals>=OATH_COST and oath_cache.size()<=CACHE_CAPACITY-2
+
+func begin_pinnacle()->bool:
+	if not can_begin_pinnacle(): return false
+	oath_seals-=OATH_COST
+	pinnacle_attempts+=1
+	return true
+
+func claim_pinnacle()->bool:
+	if pinnacle_attempts<=0 or pinnacle_claim_attempt>=pinnacle_attempts or oath_cache.size()>CACHE_CAPACITY-2: return false
+	pinnacle_claim_attempt=pinnacle_attempts
+	pinnacle_wins+=1
+	var reward_rng:=RandomNumberGenerator.new()
+	reward_rng.seed=run_seed+expedition*39119+pinnacle_attempts*73141
+	var ilvl:=mini(500,maxi(12,depth+int(level/3.0)+4))
+	oath_cache.append(ITEMS.roll(reward_rng,ilvl,3,"bellcrown"))
+	oath_cache.append(ITEMS.roll(reward_rng,ilvl,3,["bellchain","oathband"][reward_rng.randi_range(0,1)]))
+	dust+=20
+	shards+=6
+	sigils+=3
+	return true
+
+func claim_cache(index:int)->bool:
+	if index<0 or index>=oath_cache.size() or not pickup(oath_cache[index]): return false
+	oath_cache.remove_at(index)
+	return true
+
 func currency(name:String)->int:
 	match name:
 		"dust": return dust
@@ -276,11 +354,11 @@ func refund_talent(id:String)->bool:
 	return true
 
 func to_dict() -> Dictionary:
-	return {"version":5,"auto_salvage":auto_salvage,"route":route,"expedition":expedition,"locked_items":locked_items,"level":level,"xp":xp,"points":points,"depth":depth,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
+	return {"version":6,"oath_seals":oath_seals,"oath_attempted":oath_attempted,"oath_claimed":oath_claimed,"oath_attempts":oath_attempts,"oath_wins":oath_wins,"pinnacle_attempts":pinnacle_attempts,"pinnacle_wins":pinnacle_wins,"pinnacle_claim_attempt":pinnacle_claim_attempt,"oath_cache":oath_cache,"auto_salvage":auto_salvage,"route":route,"expedition":expedition,"locked_items":locked_items,"level":level,"xp":xp,"points":points,"depth":depth,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
 
 func restore(data: Dictionary) -> bool:
 	var version:=int(data.get("version",0))
-	if version not in [1,2,3,4,5]:
+	if version not in [1,2,3,4,5,6]:
 		return false
 	if not (data.get("inventory") is Array and data.get("equipment") is Dictionary and data.get("allocated") is Array):
 		return false
@@ -320,8 +398,32 @@ func restore(data: Dictionary) -> bool:
 	if version>=5 and data.get("auto_salvage") is Array:
 		for rarity in data.auto_salvage:
 			if (rarity is int or rarity is float) and float(rarity)==floorf(float(rarity)) and int(rarity)>=0 and int(rarity)<ITEMS.LABELS.size() and int(rarity) not in auto_salvage: auto_salvage.append(int(rarity))
-	allocated = TALENTS.validate(data.allocated)
-	points = clampi(int(data.get("points", 0)), 0, maxi(0, level - allocated.size()))
+	refunded_tree=false
+	if version<6:
+		var unique:Array=[]
+		for id in data.allocated:
+			if id is String and not TALENTS.find(id).is_empty() and id not in unique: unique.append(id)
+		refunded_tree=not unique.is_empty()
+		allocated=[]
+		points=clampi(int(data.get("points",0))+unique.size(),0,level)
+	else:
+		allocated=TALENTS.validate(data.allocated)
+		points=clampi(int(data.get("points",0)),0,maxi(0,level-allocated.size()))
+	oath_seals=clampi(int(data.get("oath_seals",0)),0,1000000) if version>=6 else 0
+	oath_attempted=clampi(int(data.get("oath_attempted",-1)),-1,expedition) if version>=6 else -1
+	oath_claimed=clampi(int(data.get("oath_claimed",-1)),-1,oath_attempted) if version>=6 else -1
+	oath_attempts=clampi(int(data.get("oath_attempts",0)),0,1000000000) if version>=6 else 0
+	oath_wins=clampi(int(data.get("oath_wins",0)),0,oath_attempts) if version>=6 else 0
+	pinnacle_attempts=clampi(int(data.get("pinnacle_attempts",0)),0,1000000000) if version>=6 else 0
+	pinnacle_wins=clampi(int(data.get("pinnacle_wins",0)),0,pinnacle_attempts) if version>=6 else 0
+	pinnacle_claim_attempt=clampi(int(data.get("pinnacle_claim_attempt",0)),0,pinnacle_attempts) if version>=6 else 0
+	oath_cache.clear()
+	if version>=6 and data.get("oath_cache") is Array:
+		for item in data.oath_cache:
+			if oath_cache.size()>=CACHE_CAPACITY: break
+			if ITEMS.valid(item) and not ids.has(item.id):
+				oath_cache.append(item.duplicate(true))
+				ids[item.id]=true
 	loadout=BOOK.ACTIONS.duplicate()
 	mastery.clear()
 	links.clear()

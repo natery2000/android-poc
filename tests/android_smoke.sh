@@ -225,7 +225,8 @@ assert ids == [item["id"] for i,item in enumerate(before["inventory"]) if i!=2],
 assert set(after["locked_items"])=={before["inventory"][0]["id"],before["inventory"][1]["id"]}
 assert after["dust"]==before["dust"]+1 and after["shards"]==before["shards"]-1
 assert after["equipment"]==before["equipment"]
-assert after["version"]==5 and after["auto_salvage"]==[0], "Schema migration or auto-salvage persist failed"
+assert after["version"]==6 and after["auto_salvage"]==[0], "Schema migration or auto-salvage persist failed"
+assert after["allocated"]==[] and after["points"]==8, "Legacy allocation was not fully refunded"
 old=before["inventory"][3]["affixes"]; new=after["inventory"][2]["affixes"]
 assert [(a["id"],a["tier"]) for a in old]==[(a["id"],a["tier"]) for a in new]
 print("FIXTURE_OK: schema 4 migration, auto-salvage setting, exact-rarity salvage, locks, currency, and tier-preserving Refine persisted")
@@ -300,5 +301,68 @@ adb shell am start -W -n "$component"
 wait_for_marker "GRAVENWAKE_DUNGEON 2 1" 60
 wait_for_marker GRAVENWAKE_READY 30
 echo "UPGRADE_OK: versionCode $version_before -> $version_after, existing save byte-for-byte identical, relaunched on saved depth"
+# Seed the disposable test installation with a legal league-entry state.
+# The shipped APK does not contain any debug economy override.
+adb shell am force-stop "$package"
+python3 - <<'PY2'
+import json
+s=json.load(open("build/emulator-smoke/profile-return.json"))
+s["oath_seals"]=6
+json.dump(s,open("build/emulator-smoke/league-fixture.json","w"))
+PY2
+adb shell "run-as $package sh -c 'cat > $save_path'" < build/emulator-smoke/league-fixture.json
+adb logcat -c
+adb shell am start -W -n "$component"
+wait_for_marker "GRAVENWAKE_DUNGEON 2 1" 60
+wait_for_marker GRAVENWAKE_READY 30
+# Convert coordinates using the same verified screenshot dimensions.
+tap_ui() {
+  local p
+  p=$(python3 - "$1" "$2" <<'PY2'
+import struct,sys
+with open("build/emulator-smoke/launch.png","rb") as f: w,h=struct.unpack(">II",f.read(24)[16:24])
+s=min(w/1280,h/720)
+print(round((w-1280*s)/2+float(sys.argv[1])*s),round((h-720*s)/2+float(sys.argv[2])*s))
+PY2
+)
+  adb shell input tap $p
+}
+sleep 4
+tap_ui 995 39
+wait_for_marker GRAVENWAKE_SKILLBOOK 20
+sleep 2
+tap_ui 300 585
+wait_for_marker "GRAVENWAKE_BIND fault" 20
+tap_ui 500 147
+sleep 2
+tap_ui 300 629
+wait_for_marker "GRAVENWAKE_BIND censer" 20
+tap_ui 1140 87
+sleep 2
+tap_ui 1183 613
+wait_for_marker "GRAVENWAKE_SKILL fault" 20
+tap_ui 1052 620
+wait_for_marker "GRAVENWAKE_SKILL censer" 20
+tap_ui 460 39
+wait_for_marker GRAVENWAKE_OATH_PANEL 20
+sleep 2
+adb exec-out screencap -p > build/emulator-smoke/oath.png
+tap_ui 897 295
+wait_for_marker "GRAVENWAKE_PINNACLE 1" 60
+sleep 5
+adb exec-out screencap -p > build/emulator-smoke/belfry.png
+adb exec-out run-as "$package" cat "$save_path" > build/emulator-smoke/league-result.json
+python3 - <<'PY2'
+import json
+s=json.load(open("build/emulator-smoke/league-result.json"))
+assert s["oath_seals"]==0 and s["pinnacle_attempts"]==1 and s["depth"]==2 and s["expedition"]==1
+assert s["loadout"][:2]==["fault","censer"]
+print("LEAGUE_OK: both skills cast, Oath opened, six seals spent, separate pinnacle arena entered")
+PY2
+adb logcat -d -v brief > build/emulator-smoke/live-log.txt
+if grep -E 'SCRIPT ERROR:|FATAL EXCEPTION|SceneShaderGLES3: Program linking failed' build/emulator-smoke/live-log.txt; then
+  echo "Android league runtime error" >&2
+  exit 1
+fi
 echo "SMOKE_OK: installed, rendered, combat, movement, gear, stats, skill links, talents, dungeon, range inspection, comparison, Refine, lock, bulk/auto salvage, independent profiles and in-place version upgrade observed"
 rm -f build/emulator-smoke/live-log.txt

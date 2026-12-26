@@ -10,6 +10,8 @@ const ACTIVE:=[
 	{"id":"gloam","level":3,"short":"GLOAM","desc":"Void spell projectile."},
 	{"id":"maul","level":4,"short":"HAMMER","desc":"Wide crushing attack."},
 	{"id":"cinder","level":5,"short":"PYRE","desc":"Fire pulse around the caster."},
+	{"id":"fault","level":3,"short":"FAULT","desc":"Piercing ground fissure; up to 8 foes."},
+	{"id":"censer","level":4,"short":"VIGIL","desc":"Targeted field; 3 pulses over 1.3s."},
 ]
 const SUPPORTS:=[
 	{"id":"weight","name":"Weight","level":1,"desc":"+25% more, +20% cost","more":0.25,"cost":1.2},
@@ -26,6 +28,8 @@ const SUPPORTS:=[
 	{"id":"focus","name":"Concentration","level":3,"desc":"40% more, -35% area","requires":["area"],"area":-0.35,"more":0.4,"cost":1.15},
 	{"id":"conduction","name":"Conduction","level":3,"desc":"22% vs 35% falloff; -10% hit","requires":["chain"],"hop_factor":0.13,"more":-0.10,"cost":1.1},
 	{"id":"grounding","name":"Grounding","level":4,"desc":"+40% first hit, -1 chain","requires":["chain"],"first_factor":1.4,"chain":-1,"cost":1.1},
+	{"id":"fracture","name":"Fracture","level":3,"desc":"+55% fissure width, -10% hit","requires":["wave"],"width":1.55,"more":-0.10},
+	{"id":"lingering","name":"Afterglow","level":4,"desc":"+1 pulse, -8% hit, +15% cost","requires":["field"],"pulses":1,"more":-0.08,"cost":1.15},
 ]
 static func active_def(id:String)->Dictionary:
 	for def in ACTIVE:

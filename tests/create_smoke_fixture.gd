@@ -6,6 +6,8 @@ func _initialize()->void:
 	var state=CHARACTER.new()
 	state.initialize(743127)
 	state.level=8
+	state.points=5
+	state.allocated=["origin","steel","edge"]
 	state.depth=2
 	state.route=1
 	state.expedition=1
