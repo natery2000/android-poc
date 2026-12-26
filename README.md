@@ -7,6 +7,7 @@ An offline isometric loot-driven ARPG in Godot 4.8, with original world, termino
 - Stormglass: base velocity 4.8 (was 9), 2.1s life (was 2.4), 1.05s cooldown (was 0.78), 0.54 damage multiplier (was 0.74). Each cast hits an individual enemy at most once across every mote, bounce and chain. Existing speed, lifetime, count and damage scaling remains.
 - Gravefault: a three-site chain of actual adjacent rooms connected with lit, snaking floor fissures that appear as each nest is cleared. Burrowlings, Shellbacks, Rot Spitters and the multi-segment Rootburrow Wyrm replace humanoid packs; the guardian alternates bite and aimed void pools.
 - Maps: staggered ruins, curving passages and splayed chambers use continuous polygon floor and collision edges, rather than a visible orthogonal tile grid. The navigation raster is internal; projectile reflection uses the actual contour. The initial T1 introductory layout retains its predictable entry lane. Invalid geometry falls back to a safe connected layout.
+- League cache: Claim All transfers rewards across all pages up to available bag space, preserving unclaimed items and bypassing auto-salvage.
 - Skillbook identifies Binding Pages as the drops from The Threadless, not pagination. Minimap shows the true floor contour and revealed Gravefault veins.
 - Android version code 9; save schema and permanent signing identity unchanged.
 

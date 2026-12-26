@@ -157,6 +157,7 @@ func _render() -> void:
 	scene.state.oath_seals=18
 	scene.state.loom_threads=6
 	scene.state.hunt_marks=4
+	for i in 10: scene.state.oath_cache.append(ITEMS.roll(rng,15,2))
 	scene._refresh_hud()
 	if not await _capture("res://build/preview-oath.png"):
 		quit(1)

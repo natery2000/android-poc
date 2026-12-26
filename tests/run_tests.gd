@@ -431,6 +431,22 @@ func _run()->void:
 	check(not restored_oath.begin_oath() and not restored_oath.claim_pinnacle(),"no replay of persistent rewards on load")
 	restored_oath.auto_salvage=[2,3]
 	check(restored_oath.claim_cache(3) and restored_oath.inventory[0].base_id=="bellcrown","cache pickup bypasses auto salvage")
+	# Claim All is global across pages, preserves rewards when the bag fills,
+	# bypasses auto-salvage, and has no effect when repeated on an empty cache.
+	var cache_test=CHARACTER.new()
+	check(cache_test.restore(oath.to_dict()),"bulk cache claim fixture")
+	cache_test.auto_salvage=[0,1,2,3]
+	while cache_test.inventory.size()<cache_test.CAPACITY-2:
+		check(cache_test.pickup(ITEMS.roll(a,15,2)),"fill bag fixture")
+	var cache_before:Array=cache_test.oath_cache.duplicate(true)
+	var coins_before:int=cache_test.dust
+	check(cache_test.claim_all_cache()==2 and cache_test.inventory.size()==cache_test.CAPACITY,"claim all stops at capacity")
+	check(cache_test.oath_cache==cache_before.slice(2) and cache_test.dust==coins_before,"claim all preserves unclaimed rewards and bypasses salvage")
+	check(cache_test.claim_all_cache()==0 and cache_test.oath_cache==cache_before.slice(2),"claim all on full bag is safe")
+	cache_test.inventory.clear()
+	check(cache_test.claim_all_cache()==3 and cache_test.oath_cache.is_empty() and cache_test.claim_all_cache()==0,"claim remaining rewards exactly once")
+	var cache_reload=CHARACTER.new()
+	check(cache_reload.restore(cache_test.to_dict()) and cache_reload.oath_cache.is_empty() and cache_reload.inventory==cache_test.inventory,"bulk claim persists without loss or duplicate rewards")
 	for i in 50:
 		check(not ITEMS.base_by_id(ITEMS.roll(a,15,3).base_id).get("league_only",false),"exclusive bases not in ordinary drops")
 
@@ -887,6 +903,10 @@ func _run()->void:
 	await process_frame
 	await process_frame
 	check(scene.hp>0 and scene.in_hideout and scene.hud.modal=="" and scene.state.map_unlocked==3,"death returns to refuge and preserves map unlock")
+	scene.state.inventory.clear()
+	scene.hud.modal="oath"
+	scene._oath_action("claim_all",-1)
+	check(scene.state.oath_cache.is_empty() and scene.state.inventory.size()==12,"live claim all action collects cache across both pages")
 	scene.queue_free()
 	await process_frame
 	print("GRAVENWAKE TESTS: ",checks-failures,"/",checks," passed")

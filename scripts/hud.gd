@@ -953,8 +953,9 @@ func _draw_oath()->void:
 	var rx:=x+525
 	_panel(Rect2(rx,y,535,500))
 	_text("LEAGUE CACHE  %d / %d" % [state.oath_cache.size(),state.CACHE_CAPACITY],Vector2(rx+16,y+31),22,GOLD)
-	_text("Claim directly to your bag; bypasses auto-salvage.",Vector2(rx+16,y+57),13,MUTED)
+	_text("Bag space: %d  •  Bypasses auto-salvage" % (state.CAPACITY-state.inventory.size()),Vector2(rx+16,y+57),13,MUTED)
 	cache_page=clampi(cache_page,0,maxi(0,ceili(float(state.oath_cache.size())/8)-1))
+	_button(Rect2(rx+244,y+73,181,32),"CLAIM ALL","oath_action","claim_all",save_ok and not state.oath_cache.is_empty() and state.inventory.size()<state.CAPACITY)
 	_button(Rect2(rx+432,y+73,39,32),"‹","cache_prev",null,cache_page>0)
 	_button(Rect2(rx+477,y+73,39,32),"›","cache_next",null,(cache_page+1)*8<state.oath_cache.size())
 	_text("PAGE %d" % (cache_page+1),Vector2(rx+16,y+97),13,MUTED)

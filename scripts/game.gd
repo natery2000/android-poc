@@ -740,6 +740,13 @@ func _oath_action(action:String,index:int)->void:
 			if hud.modal=="oath" and state.claim_cache(index):
 				hud.note("League reward acquired.")
 				_save()
+		"claim_all":
+			if hud.modal!="oath": return
+			var claimed:int=state.claim_all_cache()
+			if claimed>0:
+				hud.note("Claimed %d league rewards. %d left in cache." % [claimed,state.oath_cache.size()])
+				_save()
+				if OS.is_debug_build(): print("GRAVENWAKE_CACHE_CLAIM_ALL ",claimed)
 		"loom_normal","loom_risk":
 			if hud.modal=="" and _loom_ready(): _start_loom(action=="loom_risk")
 		"enter","hart","threadless":

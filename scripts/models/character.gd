@@ -428,6 +428,16 @@ func claim_cache(index:int)->bool:
 	oath_cache.remove_at(index)
 	return true
 
+# Move only rewards that can actually be picked up. Keep the rest in
+# their original order, and never route cached league items through salvage.
+func claim_all_cache()->int:
+	var claimed:=0
+	var index:=0
+	while index<oath_cache.size() and inventory.size()<CAPACITY:
+		if claim_cache(index): claimed+=1
+		else: index+=1
+	return claimed
+
 func currency(name:String)->int:
 	match name:
 		"dust": return dust
