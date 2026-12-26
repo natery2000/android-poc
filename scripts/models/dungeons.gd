@@ -96,7 +96,7 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int)->Diction
 	var boss_pos:=world_pos(center(boss_room)+Vector2i(0,1))
 	boss_pos.y=0.08
 	spawn.append({"pos":boss_pos,"kind":"guardian","elite":false,"boss_style":biome.boss,"room":boss_room})
-	var start:=world_pos(center(START_ROOM)+Vector2i(0,2))
+	var start:=world_pos(center(START_ROOM)+Vector2i(0,1))
 	var gate:=world_pos(center(boss_room)+Vector2i(0,-2))
 	return {"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
 

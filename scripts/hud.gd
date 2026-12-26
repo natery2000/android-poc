@@ -383,15 +383,15 @@ func _draw_bag()->void:
 			if selection==index: draw_rect(row,GOLD,false,2)
 		else:
 			_text("—",row.position+Vector2(20,28),14,MUTED)
-	_button(Rect2(left,top+436,90,38),"PREV","previous",null,page>0)
-	_text("PAGE %d / %d" % [page+1,maxi(1,ceili(float(state.inventory.size())/8.0))],Vector2(left+112,top+461),14,MUTED)
-	_button(Rect2(left+400,top+436,90,38),"NEXT","next",null,(page+1)*8<state.inventory.size())
+	_button(Rect2(left,top+432,90,32),"PREV","previous",null,page>0)
+	_text("PAGE %d / %d" % [page+1,maxi(1,ceili(float(state.inventory.size())/8.0))],Vector2(left+112,top+454),14,MUTED)
+	_button(Rect2(left+400,top+432,90,32),"NEXT","next",null,(page+1)*8<state.inventory.size())
 	for r_index in 4:
 		var summary:Dictionary=state.bulk_summary(r_index)
 		var button:=Rect2(left+r_index*123,top+483,119,42)
 		_button(button,"%s %d" % [ITEMS.LABELS[r_index],summary.count],"bulk_choose",r_index,summary.count>0)
 		draw_rect(Rect2(button.position+Vector2(8,7),Vector2(3,28)),ITEMS.COLORS[r_index])
-	_text("BULK SALVAGE — EXACT RARITY",Vector2(left,top+478),11,MUTED)
+	_text("BULK SALVAGE — EXACT RARITY",Vector2(left,top+476),11,MUTED)
 	var rx:=left+522
 	_button(Rect2(rx,top-15,125,39),"LOADOUT","loadout")
 	_button(Rect2(rx+136,top-15,125,39),"STATS","stats")
@@ -593,5 +593,6 @@ func _draw_descent()->void:
 		_fit_text(route.desc,rect.position+Vector2(20,65),16,rect.size.x-40,MUTED)
 		_text("Enemy life ×%.2f    Damage ×%.2f    Loot ×%.2f    XP ×%.2f    Item level +%d" % [route.health,route.damage,route.loot,route.xp,route.level],rect.position+Vector2(20,92),14,TEAL)
 		ui_targets.append({"rect":rect,"action":"route_select","value":i})
+	_text("Any uncollected ground loot stays behind when you leave.",Vector2(r.position.x+30,r.end.y-99),14,MUTED)
 	_button(Rect2(r.position.x+30,r.end.y-84,510,52),"REPLAY DEPTH %d" % state.depth,"route_replay")
 	_button(Rect2(r.end.x-540,r.end.y-84,510,52),"DESCEND TO DEPTH %d" % mini(500,state.depth+1),"route_descend")

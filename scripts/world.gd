@@ -251,6 +251,13 @@ func _build_dungeon(seed_value:int,depth:int,route:int,expedition:int)->void:
 		"amber":GEO.material(Color("#edb766"),1.0),
 		"teal":GEO.material(accent,0.55),
 	}
+	# World-aligned texture projection avoids stretching the stone grain along
+	# long walls, and removes the identical texture repeat on every floor slab.
+	for key in ["earth","stone","dark","edge"]:
+		var material:StandardMaterial3D=mats[key]
+		material.uv1_triplanar=true
+		material.uv1_world_triplanar=true
+		material.uv1_scale=Vector3(0.55,0.55,0.55)
 	# The base slab is physics-only outside the mapped floor so the void is visible.
 	var collision:=StaticBody3D.new()
 	add_child(collision)
@@ -291,11 +298,13 @@ func _build_dungeon(seed_value:int,depth:int,route:int,expedition:int)->void:
 						var length:=float(along-start)*DUNGEONS.TILE
 						var center_line:float=(float(start+along-1)*0.5)*DUNGEONS.TILE
 						var crossing:=float(line)*DUNGEONS.TILE+float(side)*1.17
-						var pos:=Vector3(center_line,0.72,crossing) if axis==0 else Vector3(crossing,0.72,center_line)
-						var size:=Vector3(length+0.24,1.44,0.50) if axis==0 else Vector3(0.50,1.44,length+0.24)
+						# Low foreground walls retain collision but never obscure the hero.
+						var height:=0.65 if axis==0 and side==1 else (1.10 if axis==1 else 1.44)
+						var pos:=Vector3(center_line,height/2,crossing) if axis==0 else Vector3(crossing,height/2,center_line)
+						var size:=Vector3(length+0.24,height,0.50) if axis==0 else Vector3(0.50,height,length+0.24)
 						GEO.box(self,size,mats.stone,pos)
 						var cap:=Vector3(size.x+0.08,0.15,size.z+0.10)
-						GEO.box(self,cap,mats.edge,pos+Vector3(0,0.77,0))
+						GEO.box(self,cap,mats.edge,pos+Vector3(0,height/2+0.05,0))
 						_collider(collision,Vector3(size.x,2.3,size.z),Vector3(pos.x,1.15,pos.z))
 						start=-100
 	# Room-specific silhouettes, all props clear of enemy spawn and corridor paths.
