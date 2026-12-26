@@ -165,13 +165,13 @@ done
 # Coordinates from the same landscape scaling, preserving the first launch's
 # device dimensions. Inspect a Mythic, refine, lock one Common, salvage the
 # other unlocked Common, then verify the actual persisted inventory.
-read -r ix iy rx ry px py qx qy bx by ux uy dx dy mx my zx zy ox oy ex ey sx2 sy2 sx1 sy1 < <(python3 - <<'PY2'
+read -r ix iy rx ry px py qx qy bx by ux uy dx dy mx my zx zy ox oy ex ey sx2 sy2 sx1 sy1 vcx vcy ccx ccy < <(python3 - <<'PY2'
 import struct
 with open("build/emulator-smoke/dungeon.png","rb") as f:
     w,h=struct.unpack(">II",f.read(24)[16:24])
 s=min(w/1280,h/720)
 left=(w-1280*s)/2; top=(h-720*s)/2
-points=[(250,325),(885,538),(250,221),(1010,136),(168,636),(775,536),(1086,136),(373,39),(432,581),(1050,227),(1045,630),(1045,347),(1045,223)]
+points=[(250,325),(885,538),(250,221),(1010,136),(168,636),(775,536),(1086,136),(373,39),(432,581),(1050,227),(1045,630),(1045,347),(1045,223),(535,325),(500,536)]
 print(*(int(round(v)) for x,y in points for v in (left+x*s,top+y*s)))
 PY2
 )
@@ -190,6 +190,12 @@ wait_for_marker GRAVENWAKE_REFINE 15
 sleep 1
 adb exec-out screencap -p > build/emulator-smoke/compare-after-refine.png
 adb shell input tap "$dx" "$dy"
+sleep 1
+adb shell input tap "$vcx" "$vcy"
+wait_for_marker GRAVENWAKE_SALVAGE_CONFIRM 15
+sleep 1
+adb exec-out screencap -p > build/emulator-smoke/single-salvage-confirm.png
+adb shell input tap "$ccx" "$ccy"
 sleep 1
 adb shell input tap "$px" "$py"
 sleep 2

@@ -27,6 +27,7 @@ var compare_report:Dictionary={}
 var compare_page:=0
 var talent_group:="all"
 var bulk_rarity:=-1
+var salvage_item_id:=""
 var route_selection:=0
 var map_tiles:Dictionary={}
 var seen_tiles:Dictionary={}
@@ -145,7 +146,7 @@ func _input(event:InputEvent)->void:
 		_update_steer(event.position)
 
 func _toggle(which:String)->void:
-	if modal in ["death","bulk","descent","loading","menu","reset_slot","auto"]: return
+	if modal in ["death","bulk","single_salvage","descent","loading","menu","reset_slot","auto"]: return
 	modal="" if modal==which else which
 	if OS.is_debug_build() and modal=="bag": print("GRAVENWAKE_BAG")
 	if OS.is_debug_build() and modal=="skills": print("GRAVENWAKE_SKILLBOOK")
@@ -158,7 +159,7 @@ func _toggle(which:String)->void:
 	compare_mode=false
 
 func _close_modal()->void:
-	if modal in ["bulk","auto"]: modal="bag"
+	if modal in ["bulk","single_salvage","auto"]: modal="bag"
 	elif modal=="reset_slot": modal="menu"
 	elif modal=="menu": modal=menu_return
 	else: modal=""
@@ -197,6 +198,15 @@ func _press(point:Vector2,index:int)->bool:
 					if OS.is_debug_build() and compare_mode: print("GRAVENWAKE_COMPARE")
 				"compare_prev": compare_page=maxi(0,compare_page-1)
 				"compare_next": compare_page+=1
+				"salvage_choose":
+					if selection>=0 and selection<state.inventory.size() and not state.is_locked(state.inventory[selection].id):
+						salvage_item_id=state.inventory[selection].id
+						modal="single_salvage"
+						if OS.is_debug_build(): print("GRAVENWAKE_SALVAGE_CONFIRM")
+				"salvage_confirm":
+					if selection>=0 and selection<state.inventory.size() and state.inventory[selection].id==salvage_item_id:
+						inventory_action.emit("salvage",selection)
+					modal="bag";selection=-1;equipped_slot="";compare_report.clear();salvage_item_id=""
 				"bulk_choose":
 					bulk_rarity=int(t.value);modal="bulk"
 				"bulk_confirm":
@@ -329,6 +339,9 @@ func _draw()->void:
 	elif modal=="bulk":
 		ui_targets.clear()
 		_draw_bulk()
+	elif modal=="single_salvage":
+		ui_targets.clear()
+		_draw_single_salvage()
 	elif modal=="descent":
 		ui_targets.clear()
 		_draw_descent()
@@ -431,10 +444,16 @@ func _draw_bag()->void:
 			var item:Dictionary=state.inventory[index]
 			var color:Color=ITEMS.COLORS[int(item.rarity)]
 			draw_rect(Rect2(row.position+Vector2(6,6),Vector2(5,34)),color)
-			_fit_text(item.name,row.position+Vector2(19,28),18,330,color)
-			_text(("LOCK • " if state.is_locked(item.id) else "")+str(item.slot).to_upper(),row.position+Vector2(365,28),11,GOLD if state.is_locked(item.id) else MUTED)
+			_fit_text(item.name,row.position+Vector2(19,28),18,315 if selection==index else 330,color)
+			if selection==index:
+				var locked:bool=state.is_locked(item.id)
+				var salvage_rect:=Rect2(row.end.x-140,row.position.y+5,134,36)
+				_button(salvage_rect,"LOCKED" if locked else "SALVAGE…","salvage_choose",null,not locked)
+				draw_rect(salvage_rect,GOLD if locked else RED,false,1.5)
+				draw_rect(row,GOLD,false,2)
+			else:
+				_text(("LOCK • " if state.is_locked(item.id) else "")+str(item.slot).to_upper(),row.position+Vector2(365,28),11,GOLD if state.is_locked(item.id) else MUTED)
 			ui_targets.append({"rect":row,"action":"select","value":index})
-			if selection==index: draw_rect(row,GOLD,false,2)
 		else:
 			_text("—",row.position+Vector2(20,28),14,MUTED)
 	_button(Rect2(left,top+432,90,32),"PREV","previous",null,page>0)
@@ -485,8 +504,7 @@ func _draw_item(item:Dictionary,start:Vector2,equipped:bool)->void:
 	if equipped:
 		_button(Rect2(rx,button_y,164,42),"UNEQUIP","unequip",ITEMS.SLOTS.find(item.slot),item.slot!="weapon" and state.inventory.size()<state.CAPACITY)
 	else:
-		_button(Rect2(rx,button_y,162,42),"EQUIP","equip")
-		_button(Rect2(rx+174,button_y,162,42),"SALVAGE","salvage",null,not state.is_locked(item.id))
+		_button(Rect2(rx,button_y,336,42),"EQUIP","equip")
 		_button(Rect2(rx+348,button_y,162,42),"TEMPER  5D","temper",null,state.can_craft(selection,"temper"))
 		_button(Rect2(rx,button_y+50,162,42),"INSCRIBE  3D","inscribe",null,state.can_craft(selection,"inscribe"))
 		_button(Rect2(rx+174,button_y+50,162,42),"REFINE  1S","refine",null,state.can_craft(selection,"refine"))
@@ -753,6 +771,22 @@ func _draw_reset()->void:
 	_center_text("Other character slots will not change.",Vector2(x,332),17,TEAL)
 	_button(Rect2(x-260,435,240,55),"CANCEL","close")
 	_button(Rect2(x+20,435,240,55),"RESET & START NEW","reset_confirm")
+
+func _draw_single_salvage()->void:
+	var r:=_modal_background("SALVAGE ITEM")
+	if selection<0 or selection>=state.inventory.size(): return
+	var item:Dictionary=state.inventory[selection]
+	if item.id!=salvage_item_id: return
+	var x:=r.get_center().x
+	_center_text("Destroy this item?",Vector2(x,210),28,RED)
+	_center_text(item.name,Vector2(x,260),23,ITEMS.COLORS[int(item.rarity)])
+	var value:Dictionary=state.salvage_value(int(item.rarity))
+	_panel(Rect2(x-305,315,610,90))
+	_center_text("RECOVERED MATERIALS",Vector2(x,344),14,GOLD)
+	_center_text("+%d dust     +%d shards     +%d sigils" % [value.dust,value.shards,value.sigils],Vector2(x,380),21)
+	_center_text("Salvaged gear cannot be recovered.",Vector2(x,466),15,RED)
+	_button(Rect2(x-260,508,245,56),"CANCEL","close")
+	_button(Rect2(x+15,508,245,56),"SALVAGE ITEM","salvage_confirm",null,not state.is_locked(item.id))
 
 func _draw_bulk()->void:
 	var r:=_modal_background("BULK SALVAGE")
