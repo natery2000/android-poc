@@ -211,5 +211,20 @@ if grep -E 'SCRIPT ERROR:|FATAL EXCEPTION|SceneShaderGLES3: Program linking fail
   echo "Android dungeon runtime error" >&2
   exit 1
 fi
-echo "SMOKE_OK: installed, rendered, combat, movement, gear, stats, skill links, talents, dungeon, range inspection, Refine, lock and bulk salvage observed"
+# Exercise Android's real package-upgrade path, without uninstalling, and
+# prove the actual fixture save stays byte-for-byte unchanged.
+version_before=$(adb shell dumpsys package "$package" | tr -d '\r' | awk '/versionCode=/ && !found {for (i=1;i<=NF;i++) if ($i ~ /^versionCode=/) {split($i,a,"="); print a[2]; found=1}}')
+[[ "$version_before" =~ ^[0-9]+$ ]]
+adb shell am force-stop "$package"
+adb install -r build/gravenwake-upgrade-test.apk
+version_after=$(adb shell dumpsys package "$package" | tr -d '\r' | awk '/versionCode=/ && !found {for (i=1;i<=NF;i++) if ($i ~ /^versionCode=/) {split($i,a,"="); print a[2]; found=1}}')
+[[ "$version_after" =~ ^[0-9]+$ && "$version_after" -eq "$((version_before+1))" ]]
+adb exec-out run-as "$package" cat "$save_path" > build/emulator-smoke/upgrade-save.json
+cmp build/emulator-smoke/fixture-result.json build/emulator-smoke/upgrade-save.json
+adb logcat -c
+adb shell am start -W -n "$component"
+wait_for_marker "GRAVENWAKE_DUNGEON 2 1" 60
+wait_for_marker GRAVENWAKE_READY 30
+echo "UPGRADE_OK: versionCode $version_before -> $version_after, existing save byte-for-byte identical, relaunched on saved depth"
+echo "SMOKE_OK: installed, rendered, combat, movement, gear, stats, skill links, talents, dungeon, range inspection, Refine, lock, bulk salvage and in-place version upgrade observed"
 rm -f build/emulator-smoke/live-log.txt

@@ -94,13 +94,13 @@ python3 tools/create_signing_bundle.py ~/gravenwake-signing-bundle.json
 gh secret set GRAVENWAKE_SIGNING_BUNDLE --repo natery2000/android-poc < ~/gravenwake-signing-bundle.json
 ```
 
-Or paste the JSON privately into the repository's Actions secret with that name. Keep an offline backup of the bundle; never commit it. CI uses it as the debug export keystore when present, otherwise explicitly warns that signing remains disposable. This is prototype signing, not Google Play production signing. The initial change of certificate cannot update an already installed old build; back up its save first. For debuggable builds with ADB, use `adb shell run-as com.natery2000.gravenwake find files -name gravenwake-v1.json` to locate the save and `adb exec-out run-as com.natery2000.gravenwake cat <path> > gravenwake-save.json` before uninstalling. Restore the JSON to the same private path using run-as after the new installation. If no backup, uninstalling erases local progress.
+Or paste the JSON privately into the repository's Actions secret with that name. Keep an offline backup of the bundle; never commit it. CI requires this secret and checks the resulting certificate against the pinned public fingerprint. It refuses to build a disposable or differently signed APK. The emulator also installs a higher-version test APK without uninstalling, checks that the actual save remains byte-for-byte unchanged, and relaunches on the saved depth. If you intentionally generate a different key, also update the public certificate fingerprint in the workflow; changing keys requires another one-time installation migration. This is prototype signing, not Google Play production signing. The initial change of certificate cannot update an already installed old build; back up its save first. For debuggable builds with ADB, use `adb shell run-as com.natery2000.gravenwake find files -name gravenwake-v1.json` to locate the save and `adb exec-out run-as com.natery2000.gravenwake cat <path> > gravenwake-save.json` before uninstalling. Restore the JSON to the same private path using run-as after the new installation. If no backup, uninstalling erases local progress.
 
 ## Next milestones
 
 1. **Endgame depth** — richer zone modifier pools, more encounter types, boss rewards and persistent expedition economy.
 2. **Build content and balancing** — more skills, supports and gear with independent mechanics, build testing and item economy.
 3. **Presentation** — original animated meshes, higher-fidelity environments, VFX, audio, accessibility and real-device performance.
-4. **Distribution** — configure the owner-controlled signing secret, add in-app save export/import and release QA.
+4. **Distribution** — in-app save export/import and release QA; owner-controlled signing is now required.
 
 No multiplayer, trading, campaign, audio or real mobile hardware benchmark yet. Balance and graphics remain provisional. Linked modifiers and rank choices are deliberately free to reconfigure within learned/cap constraints for testing; final acquisition economics and progression tuning remain open.

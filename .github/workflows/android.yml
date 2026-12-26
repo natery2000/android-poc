@@ -14,6 +14,8 @@ concurrency:
 env:
   GODOT_VERSION: "4.8-stable"
   GODOT_TEMPLATES_VERSION: "4.8.stable"
+  # Public certificate fingerprint, not signing material. Fail closed if key changes.
+  GRAVENWAKE_CERT_SHA256: "c049c7ab9059bf8abb1d3518518a8fd2c67a784b26eb84a5b1161dc4c56a891f"
 
 jobs:
   test:
@@ -115,16 +117,12 @@ jobs:
           SETTINGS
           # The secret is an owner-controlled JSON signing bundle. Never print it,
           # commit it, cache it, or include it in artifacts.
-          if [ -n "$GRAVENWAKE_SIGNING_BUNDLE" ]; then
-            python3 tests/prepare_signing.py
-            echo "Persistent signing configured"
-          else
-            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" -noprompt
-            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
-            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
-            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "::warning::Prototype build uses disposable signing; upgrades require persistent signing secret."
+          if [ -z "$GRAVENWAKE_SIGNING_BUNDLE" ]; then
+            echo "::error::GRAVENWAKE_SIGNING_BUNDLE is required; refusing to create a disposable APK."
+            exit 1
           fi
+          python3 tests/prepare_signing.py
+          echo "Persistent signing configured"
       - name: Export APK and verify signing
         run: |
           set -euo pipefail
@@ -132,7 +130,9 @@ jobs:
           godot --headless --editor --import --quit
           godot --headless --export-debug Android build/gravenwake.apk
           test -s build/gravenwake.apk
-          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose --print-certs build/gravenwake.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose --print-certs build/gravenwake.apk | tee build/certificate.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $GRAVENWAKE_CERT_SHA256" build/certificate.txt
+          echo "PERSISTENT_CERT_OK: ARM64 APK matches the pinned certificate"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging build/gravenwake.apk | grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:)'
           sha256sum build/gravenwake.apk > build/gravenwake.apk.sha256
       - name: Upload Android APK
@@ -142,6 +142,7 @@ jobs:
           path: |
             build/gravenwake.apk
             build/gravenwake.apk.sha256
+            build/certificate.txt
           if-no-files-found: error
           retention-days: 14
       - name: Export Android emulator APK
@@ -151,14 +152,27 @@ jobs:
           test -s build/gravenwake-emulator.apk
           godot --headless --script tests/create_smoke_fixture.gd -- --test
           test -s build/smoke-save.json
-          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose build/gravenwake-emulator.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose --print-certs build/gravenwake-emulator.apk | tee /tmp/emulator-certificate.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $GRAVENWAKE_CERT_SHA256" /tmp/emulator-certificate.txt
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging build/gravenwake-emulator.apk | grep "native-code: 'x86_64'"
+      - name: Export higher-version emulator APK for an actual in-place upgrade
+        run: |
+          set -euo pipefail
+          cp export_presets.cfg /tmp/gravenwake-original-export-presets.cfg
+          trap 'cp /tmp/gravenwake-original-export-presets.cfg export_presets.cfg' EXIT
+          python3 -c 'import pathlib,re; p=pathlib.Path("export_presets.cfg"); p.write_text(re.sub(r"version/code=(\d+)",lambda m: "version/code="+str(int(m.group(1))+1),p.read_text()))'
+          godot --headless --export-debug "Android Emulator" build/gravenwake-upgrade-test.apk
+          test -s build/gravenwake-upgrade-test.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose --print-certs build/gravenwake-upgrade-test.apk | tee /tmp/upgrade-certificate.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $GRAVENWAKE_CERT_SHA256" /tmp/upgrade-certificate.txt
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging build/gravenwake-upgrade-test.apk | grep '^package:'
       - name: Upload emulator test build
         uses: actions/upload-artifact@v4
         with:
           name: gravenwake-emulator
           path: |
             build/gravenwake-emulator.apk
+            build/gravenwake-upgrade-test.apk
             build/smoke-save.json
           if-no-files-found: error
           retention-days: 1
