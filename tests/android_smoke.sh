@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+package=com.natery2000.signalfoundry
+apk=build/signal-foundry-emulator.apk
+mkdir -p build/emulator-smoke
+
+# Capture emulator diagnostics on either success or failure.
+record_diagnostics() {
+  adb logcat -d -v brief > build/emulator-smoke/logcat.txt || true
+  adb shell dumpsys activity activities > build/emulator-smoke/activities.txt || true
+}
+trap record_diagnostics EXIT
+
+adb wait-for-device
+adb shell wm size 720x1280
+adb shell wm density 160
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard || true
+adb logcat -c
+adb install -r "$apk"
+echo "INSTALL_OK: $package"
+
+component=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package" | tr -d '\r' | tail -n 1)
+if [[ "$component" != "$package/"* ]]; then
+  echo "Unable to resolve Android launcher activity: $component" >&2
+  exit 1
+fi
+adb shell am start -W -n "$component"
+
+wait_for_marker() {
+  local marker=$1
+  local seconds=$2
+  for ((i=0; i<seconds; i++)); do
+    adb logcat -d -v brief > build/emulator-smoke/live-log.txt
+    if grep -Fq "$marker" build/emulator-smoke/live-log.txt; then
+      echo "MARKER_OK: $marker"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Missing runtime marker: $marker" >&2
+  tail -n 40 build/emulator-smoke/live-log.txt >&2
+  return 1
+}
+wait_for_marker SIGNAL_FOUNDRY_READY 60
+sleep 3
+adb shell pidof "$package"
+adb shell dumpsys activity activities > build/emulator-smoke/activities.txt
+grep -E "mResumedActivity.*$package" build/emulator-smoke/activities.txt
+adb exec-out screencap -p > build/emulator-smoke/launch.png
+
+# The application uses a 1280x720 landscape canvas. Convert joystick coordinates
+# into the real emulator screenshot dimensions instead of hardcoding a device size.
+read -r x0 y0 x1 y1 < <(python3 - <<'PY'
+import struct
+with open("build/emulator-smoke/launch.png", "rb") as f:
+    header = f.read(24)
+assert header[:8] == b"\x89PNG\r\n\x1a\n", "Expected a real PNG screenshot"
+width, height = struct.unpack(">II", header[16:24])
+assert width > height, f"Expected landscape, got {width}x{height}"
+scale = min(width / 1280, height / 720)
+left = (width - 1280 * scale) / 2
+top = (height - 720 * scale) / 2
+print(round(left + 120 * scale), round(top + 608 * scale), round(left + 178 * scale), round(top + 608 * scale))
+PY
+)
+adb shell input swipe "$x0" "$y0" "$x1" "$y1" 1800
+wait_for_marker SIGNAL_FOUNDRY_MOVED 20
+sleep 2
+adb shell pidof "$package"
+adb exec-out screencap -p > build/emulator-smoke/after-touch.png
+echo "SMOKE_OK: installed, initialized, rendered, touch movement observed"
+rm -f build/emulator-smoke/live-log.txt

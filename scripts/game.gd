@@ -24,6 +24,7 @@ var beacon: Node3D
 var beacon_light: OmniLight3D
 var clock := 0.0
 var test_mode := false
+var movement_logged := false
 var mats := {}
 
 func _ready() -> void:
@@ -56,6 +57,8 @@ func _ready() -> void:
 	_refresh()
 	if progress.complete():
 		hud.hint = "Relay online. Expedition complete!"
+	if OS.is_debug_build() and not test_mode:
+		print("SIGNAL_FOUNDRY_READY")
 
 func _make_materials() -> void:
 	mats = {
@@ -213,6 +216,9 @@ func _process(delta: float) -> void:
 	beacon.rotation.y = clock
 	_update_camera(delta)
 	hud.map_player = Vector2(player.position.x, player.position.z)
+	if OS.is_debug_build() and not test_mode and not movement_logged and _flat_distance(player.position, START) > 0.75:
+		movement_logged = true
+		print("SIGNAL_FOUNDRY_MOVED")
 
 func _physics_process(_delta: float) -> void:
 	if not is_instance_valid(player):

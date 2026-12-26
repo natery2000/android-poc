@@ -24,7 +24,7 @@ The headless regression suite covers resource collection, duplicate/capacity pro
 
 ## Android
 
-The Android POC workflow runs tests and captures a rendered preview on hosted Ubuntu. Main pushes additionally produce a signed ARM64 debug APK. Download the `signal-foundry-android` ZIP from the completed [Actions run](https://github.com/natery2000/android-poc/actions), extract, and install the APK on an Android 8+ ARM64 device. Allow installing from the chosen source only as needed.
+The Android POC workflow runs tests and captures a rendered preview on hosted Ubuntu. Main pushes additionally produce a signed ARM64 debug APK. Download the `signal-foundry-android` ZIP from the completed [Actions run](https://github.com/natery2000/android-poc/actions), extract, and install the APK on an Android 7+ ARM64 device. Allow installing from the chosen source only as needed.
 
 The CI key is intentionally disposable. Subsequent debug builds may require uninstalling the prior version, which clears progress. A stable privately stored signing key will be needed for in-place updates.
 
@@ -32,6 +32,6 @@ Local export requires matching Godot 4.8 templates, OpenJDK 17 and Android SDK c
 
 ## Scope
 
-First playable vertical slice: collision and rover motion, touch input, procedural scenery, HUD/radar, collection/delivery, three construction stages, local state, automated testing, and APK packaging. Actual Android device performance and controls need device testing.
+First playable vertical slice: collision and rover motion, touch input, procedural scenery, HUD/radar, collection/delivery, three construction stages, local state, automated testing, and APK packaging. The CI Android 10 emulator job installs a separate x86_64 build, opens the activity, checks that Godot initialized the playable scene, exercises the touch joystick, and captures screenshots. ARM64 hardware performance and compatibility still require physical-phone testing.
 
 Next: verify first artifact on the phone, tune orientation/controls/frame pacing, improve world detail and add a meaningful second gameplay mechanic.
