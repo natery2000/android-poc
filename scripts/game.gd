@@ -8,7 +8,9 @@ const HUD = preload("res://scripts/hud.gd")
 const CHARACTER = preload("res://scripts/models/character.gd")
 const ITEMS = preload("res://scripts/models/items.gd")
 const COMBAT = preload("res://scripts/models/combat.gd")
-const SAVE_PATH := "user://gravenwake-v1.json" # Same path so schema-1 saves migrate in place.
+const PROFILES=preload("res://scripts/models/profiles.gd")
+var active_slot:=0
+var save_blocked:=false
 const CONDITIONS = preload("res://scripts/models/conditions.gd")
 const BOOK=preload("res://scripts/models/skillbook.gd")
 signal hit_resolved(event:Dictionary)
@@ -49,7 +51,10 @@ func _ready() -> void:
 	test_mode = "--test" in OS.get_cmdline_user_args()
 	state.initialize()
 	if not test_mode:
-		state.load_from(SAVE_PATH)
+		active_slot=PROFILES.active_slot()
+		var path:=PROFILES.path(active_slot)
+		if FileAccess.file_exists(path): save_blocked=not state.load_from(path)
+		else: state.save_to(path)
 	_build_lighting()
 	camera=Camera3D.new()
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
@@ -69,6 +74,8 @@ func _ready() -> void:
 	hud.support_requested.connect(_toggle_support)
 	hud.restart_requested.connect(_restart)
 	hud.route_requested.connect(_choose_route)
+	hud.menu_requested.connect(_open_menu)
+	hud.profile_requested.connect(_switch_profile)
 	flash_material=GEO.material(Color("#d5bd8c"),0.8)
 	bolt_material=GEO.material(Color("#ef9d53"),1.5)
 	_build_zone()
@@ -151,6 +158,7 @@ func _build_zone() -> void:
 	_camera_follow(1.0)
 	transitioning=false
 	_refresh_hud()
+	if save_blocked: hud.note("Save unavailable. Use MENU to choose another slot.")
 
 func _camera_follow(weight:float) -> void:
 	var target:Vector3=hero.global_position+Vector3(0,0,-1.6)
@@ -158,7 +166,7 @@ func _camera_follow(weight:float) -> void:
 	camera.look_at(Vector3(camera.position.x,camera.position.y-15,camera.position.z-17),Vector3.UP)
 
 func _process(delta:float) -> void:
-	if is_instance_valid(hero):
+	if is_instance_valid(hero) and not transitioning:
 		_camera_follow(1.0-exp(-delta*8.0))
 		_refresh_hud()
 
@@ -261,12 +269,12 @@ func _cast(action:String)->void:
 		var seen:Dictionary={}
 		var origin:Vector3=hero.position
 		for i in int(plan.chain)+1:
-			var closest=_chain_target(origin,float(plan.range) if i==0 else 5.0,seen)
+			var closest=_chain_target(origin,float(plan.range) if i==0 else float(plan.hop_range),seen)
 			if closest==null: break
 			seen[closest.get_instance_id()]=true
 			_beam(origin,closest.position)
 			origin=closest.position
-			_hit_plan(closest,plan,pow(0.88,i))
+			_hit_plan(closest,plan,float(plan.first_factor) if i==0 else pow(float(plan.hop_factor),i))
 	else:
 		hero.strike(direction)
 		var color:Color={"arc":Color("#d8ba9c"),"rime":Color("#94d6ef"),"cinder":Color("#d98e54"),"maul":Color("#a59684")}.get(id,Color("#dbb891"))
@@ -491,8 +499,10 @@ func _update_drops(delta:float) -> void:
 	for i in range(drops.size()-1,-1,-1):
 		var drop:Dictionary=drops[i]
 		drop.crystal.rotation.y+=delta*1.4
-		if _distance(hero.position,drop.node.position)<1.85 and state.pickup(drop.item):
-			hud.note("Acquired: "+str(drop.item.name))
+		if _distance(hero.position,drop.node.position)>=1.85: continue
+		var collected:String=state.collect(drop.item)
+		if collected!="":
+			hud.note(("Auto-salvaged: " if collected=="salvaged" else "Acquired: ")+str(drop.item.name))
 			drop.node.queue_free()
 			drops.remove_at(i)
 			_save()
@@ -555,6 +565,11 @@ func _recalculate(heal:bool=false) -> void:
 
 func _inventory_action(action:String,index:int) -> void:
 	var result:=false
+	if action=="auto":
+		if state.toggle_auto_salvage(index):
+			_save()
+			if OS.is_debug_build(): print("GRAVENWAKE_AUTO ",index," ",index in state.auto_salvage)
+		return
 	if action=="bulk":
 		var report:Dictionary=state.bulk_salvage(index)
 		if int(report.count)>0:
@@ -609,8 +624,12 @@ func _toggle_support(skill:String,support:String)->void:
 func _choose_route(next_route:int,replay:bool)->void:
 	if not gate_open or transitioning or hp<=0 or hud.modal!="descent" or next_route<0 or next_route>2: return
 	if _distance(hero.position,world.gate_pos)>2.7: return
-	transitioning=true
-	call_deferred("_advance",next_route,replay)
+	_loading("Preparing depth %d…" % (state.depth if replay else mini(500,state.depth+1)))
+	# Yield two complete frames before the synchronous mesh build, so the
+	# loading panel is actually presented on mobile.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_advance(next_route,replay)
 
 func _advance(next_route:int=0,replay:bool=false) -> void:
 	state.begin_expedition(next_route,replay)
@@ -620,12 +639,79 @@ func _advance(next_route:int=0,replay:bool=false) -> void:
 
 func _restart() -> void:
 	if hp<=0 and not transitioning:
-		transitioning=true
-		call_deferred("_build_zone")
+		_loading("Returning to the ruins…")
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_build_zone()
+
+func _loading(message:String)->void:
+	transitioning=true
+	hero.move_input=Vector2.ZERO
+	hud.modal="loading"
+	hud.loading_message=message
+	hud.steer=Vector2.ZERO
+	hud.finger=-100
+	hud.held.clear()
+	hud.ui_targets.clear()
+	hud.queue_redraw()
+	if OS.is_debug_build(): print("GRAVENWAKE_LOADING")
+
+func _open_menu()->void:
+	if transitioning: return
+	hud.profile_rows.clear()
+	for slot in PROFILES.COUNT:
+		hud.profile_rows.append({"status":"saved","level":state.level,"depth":state.depth,"route":state.route} if slot==active_slot and not save_blocked else PROFILES.describe(slot))
+	hud.active_slot=active_slot
+	hud.menu_return="death" if hp<=0 else ""
+	hud.modal="menu"
+	hud.confirm_slot=-1
+	hud.steer=Vector2.ZERO
+	hud.finger=-100
+	hud.held.clear()
+	if OS.is_debug_build(): print("GRAVENWAKE_MENU")
+
+func _switch_profile(slot:int,reset:bool)->void:
+	if transitioning or slot<0 or slot>=PROFILES.COUNT or hud.modal not in ["menu","reset_slot"]: return
+	if slot==active_slot and not reset and not save_blocked:
+		hud.modal="death" if hp<=0 else ""
+		return
+	# Validate destination before saving/switching, and never overwrite a
+	# malformed existing save unless the user explicitly confirmed reset.
+	var next=CHARACTER.new()
+	var path:=PROFILES.path(slot)
+	if not reset and FileAccess.file_exists(path):
+		if not next.load_from(path):
+			hud.note("Cannot read this save; choose a new slot.")
+			return
+	else: next.initialize(randi_range(100000,999999999))
+	if not test_mode:
+		if not save_blocked and not state.save_to(PROFILES.path(active_slot)):
+			hud.note("Could not save current character.")
+			return
+		if not next.save_to(path):
+			hud.note("Could not save destination.")
+			return
+		if not PROFILES.select(slot):
+			hud.note("Could not select slot.")
+			return
+	active_slot=slot
+	save_blocked=false
+	state=next
+	hud.state=state
+	hud.selection=-1
+	hud.page=0
+	hud.skill_slot=0
+	hud.talent_sel="origin"
+	hud.compare_mode=false
+	_loading("Entering character %d…" % (slot+1))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_build_zone()
+	if OS.is_debug_build(): print("GRAVENWAKE_PROFILE ",slot+1)
 
 func _save() -> void:
-	if not test_mode:
-		if not state.save_to(SAVE_PATH):
+	if not test_mode and not save_blocked:
+		if not state.save_to(PROFILES.path(active_slot)):
 			push_warning("Could not save character")
 
 func _refresh_hud() -> void:

@@ -2,6 +2,18 @@
 
 An offline isometric loot-driven ARPG in Godot 4.8, with original world, terminology, assets and mechanics. The Signal Foundry prototype is preserved in `archive/signal-foundry-poc`.
 
+## Milestone 0.5 — Character Workshop
+
+- **Safe entrances:** no generated enemies in the dungeon entry room; the introductory court's entrance pack moved out. Monsters may still pursue the player once combat begins.
+- **Slower progression:** XP per level is now `84 + 52*(level-1) + 3*(level-1)^2` instead of `28 + 22*(level-1)`. Existing levels, points and earned mastery ranks stay intact. Mastery requirements doubled and kill awards reduced from 3/9 to 2/5. First-time and early-game pacing are intended to be slower; exact tuning awaits device playtests.
+- **Static Brand:** starts with one jump (two hits), 6.8 acquisition range, 3.8 jump range, 65% subsequent-hop damage, reduced base/flat scaling and ailment chance. Conduction increases hop retention to 78% for a 10% hit penalty and +10% focus cost; Grounding improves the first hit by 40%, removes one chain and increases focus cost by 10%. Relay, Weight, Conduction are a clear setup; Grounding is an alternative single-target setup. Additional chains still work through gear and talent investments.
+- **Craft comparison:** Gear → item → Compare shows current versus projected final stats and per-loaded-skill neutral-target DPS before equipping. It refreshes after crafting; stat changes are paginated. Roll inspector is one tap away. DPS excludes secondary targets, ailments, travel, sustain, and defensive effectiveness; no universal gear score.
+- **Automatic salvage:** Gear → Auto lets a character opt into exact-rarity salvage of new ground pickups only. Defaults off for every character. Existing bag/equipped/locked items are unaffected. Warning: all future pickups of enabled rarities will be salvaged, including a potential upgrade; toggles persist.
+- **Transitions:** route selection acknowledges the tap immediately with a loading screen and rejects additional input while generating the next encounter. This does not yet make the synchronous generation faster.
+- **64 talent nodes:** 18 new late branch nodes across iron, veil, trail. Overview and three focused branch views show prerequisites, current allocation, selection, and refund eligibility. Existing IDs preserved.
+- **Character menu:** tap Menu (or M on desktop), resume, create/load three independent local character slots. Slot 1 retains the original save path; slot 2/3 use separate files. Reset a slot only via explicit confirmation. Active slot remembered between launches; save on switching. Schema 5 stores per-character salvage options and migrates schemas 1–4 without requiring uninstall. First boot continues the active character directly. External save backup/export is a future improvement.
+- Android builds retain the pinned permanent certificate and version code 5. CI performs actual install, touch interactions, schema-4 migration, compare/craft, auto-salvage opt-in, create/switch slot and byte-preserving version upgrade.
+
 ## Milestone 0.4 — The Descent
 
 - The Broken Court is the introductory encounter. Subsequent runs generate 7–9 connected rooms with branching corridors, collision walls, navigation and wall-aware combat. Three distinct area styles: Sunken Ossuary, Hollow Cloister and Ashen Bastion.
@@ -45,7 +57,7 @@ The next build-diversity milestone preserves 0.1/0.2 progression and replaces th
 - **Refine** (1 shard) rerolls numeric values on existing tiers without changing mod identities.
 - **Ascend** (1 sigil) raises rarity and adds eligible mods, retaining existing mods.
 - All crafts preserve item identity/base/level/implicit and are transactional: invalid actions cannot spend currency. Inspect base values, implicits, explicit mod sides/tiers, equipment and stats; equip or remove non-weapon gear.
-- Save schema 4 migrates schemas 1, 2 and 3 item identities, existing roll values, character level, XP, talents and inventory. The same local save path is used, mastery and skill links are saved, full precision is serialized and derived item values validated. Death or relaunch resets the current encounter, not character progress.
+- Save schema 5 migrates schemas 1, 2, 3 and 4 item identities, existing roll values, character level, XP, talents and inventory. The same local save path is used, mastery and skill links are saved, full precision is serialized and derived item values validated. Death or relaunch resets the current encounter, not character progress.
 
 ### Controls
 
@@ -54,7 +66,7 @@ The next build-diversity milestone preserves 0.1/0.2 progression and replaces th
 | Left joystick | WASD or arrow keys |
 | Combat slots (assignable) | 1 / 2 / 3 / 4 |
 | Step / Tonic | Space / Q |
-| Gear / Talents / Grimoire | I / T / K |
+| Gear / Talents / Grimoire / Menu | I / T / K / M |
 | Touch buttons | Mouse buttons |
 | Close panel | Escape |
 
@@ -67,6 +79,7 @@ Attacks aim toward eligible enemies; loot auto-collects within pickup radius.
 | `scripts/models/stats.gd` | Shared stat registry, addition, caps and formatting |
 | `scripts/models/items.gd` | Bases, implicit/explicit modifiers, weighted rolls, validation and craft operations |
 | `scripts/models/character.gd` | XP, gear, inventory, currencies, aggregation and versioned saves |
+| `scripts/models/profiles.gd` | Three separate save paths, slot selection and metadata |
 | `scripts/models/talents.gd` | Persistent discipline graph, connection/refund validation |
 | `scripts/models/skillbook.gd` | Active skills, unlock levels, mastery, support eligibility |
 | `scripts/models/combat.gd` | Tagged skill packets, accuracy, crit, block, mitigation and estimates |

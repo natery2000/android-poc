@@ -17,6 +17,7 @@ var run_seed := 743127
 var expedition := 0
 var route := 0
 var locked_items: Array = []
+var auto_salvage: Array = []
 var inventory: Array = []
 var equipment: Dictionary = {}
 var allocated: Array = []
@@ -36,6 +37,7 @@ func initialize(seed_value := 743127) -> void:
 	expedition = 0
 	route = 0
 	locked_items.clear()
+	auto_salvage.clear()
 	allocated.clear()
 	loadout=BOOK.ACTIONS.duplicate()
 	mastery.clear()
@@ -47,7 +49,8 @@ func initialize(seed_value := 743127) -> void:
 	equipment["weapon"] = ITEMS.roll(rng, 1, 0, "iron_edge")
 
 func xp_needed() -> int:
-	return 28 + 22 * (level - 1)
+	var n:=level-1
+	return 84 + 52*n + 3*n*n
 
 func award_xp(amount: int) -> int:
 	xp += maxi(0, amount)
@@ -59,10 +62,11 @@ func award_xp(amount: int) -> int:
 		levels += 1
 	return levels
 
-func stats() -> Dictionary:
+func stats(candidate:Dictionary={}) -> Dictionary:
 	var result := BASE_STATS.duplicate()
 	for slot in ITEMS.SLOTS:
-		if equipment.has(slot): STATS.add(result,equipment[slot].stats)
+		if not candidate.is_empty() and candidate.slot==slot: STATS.add(result,candidate.stats)
+		elif equipment.has(slot): STATS.add(result,equipment[slot].stats)
 	for node in TALENTS.NODES:
 		if node.id in allocated: STATS.add(result,node.stats)
 	result.max_health += (level-1) * 5
@@ -70,6 +74,26 @@ func stats() -> Dictionary:
 	result.power += (level-1) * 1.5
 	return STATS.finalize(result)
 
+# Auto-salvage applies ONLY to newly collected ground loot. Existing bag
+# entries (including craft candidates and locked gear) are never swept.
+func toggle_auto_salvage(rarity:int)->bool:
+	if rarity<0 or rarity>=ITEMS.LABELS.size(): return false
+	if rarity in auto_salvage: auto_salvage.erase(rarity)
+	else: auto_salvage.append(rarity)
+	return true
+
+func collect(item:Dictionary)->String:
+	if not ITEMS.valid(item): return ""
+	for existing in inventory+equipment.values():
+		if existing.id==item.id: return ""
+	if int(item.rarity) in auto_salvage and not is_locked(item.id):
+		_credit_salvage(int(item.rarity))
+		return "salvaged"
+	if inventory.size()>=CAPACITY: return ""
+	inventory.append(item.duplicate(true))
+	return "picked"
+
+# Explicit pickups for fixtures and other non-ground inventory sources.
 func pickup(item: Dictionary) -> bool:
 	if inventory.size() >= CAPACITY or not ITEMS.valid(item):
 		return false
@@ -77,6 +101,23 @@ func pickup(item: Dictionary) -> bool:
 		if existing.id==item.id: return false
 	inventory.append(item.duplicate(true))
 	return true
+
+func compare_item(item:Dictionary)->Dictionary:
+	if not ITEMS.valid(item): return {}
+	var current:=stats()
+	var projected:=stats(item)
+	var changes:Array=[]
+	for key in STATS.DEFAULTS:
+		if absf(float(projected[key])-float(current[key]))>0.0001:
+			changes.append({"key":key,"before":current[key],"after":projected[key],"delta":float(projected[key])-float(current[key])})
+	var skills:Array=[]
+	for id in loadout:
+		var old_plan:=skill_profile(id,current)
+		var new_plan:=skill_profile(id,projected)
+		var old:=COMBAT.estimate_plan(old_plan)/float(old_plan.cooldown)
+		var next:=COMBAT.estimate_plan(new_plan)/float(new_plan.cooldown)
+		skills.append({"id":id,"before":old,"after":next,"delta":next-old})
+	return {"equipped":equipment.get(item.slot,{}),"changes":changes,"skills":skills}
 
 func equip(index: int) -> bool:
 	if index < 0 or index >= inventory.size():
@@ -104,13 +145,16 @@ func toggle_item_lock(index:int)->bool:
 func salvage_value(rarity:int)->Dictionary:
 	return {"dust":1+rarity*2,"shards":1 if rarity>=1 else 0,"sigils":1 if rarity>=2 else 0}
 
-func salvage(index: int) -> bool:
-	if index < 0 or index >= inventory.size() or is_locked(inventory[index].id):
-		return false
-	var value:=salvage_value(int(inventory[index].rarity))
+func _credit_salvage(rarity:int)->void:
+	var value:=salvage_value(rarity)
 	dust+=value.dust
 	shards+=value.shards
 	sigils+=value.sigils
+
+func salvage(index: int) -> bool:
+	if index < 0 or index >= inventory.size() or is_locked(inventory[index].id):
+		return false
+	_credit_salvage(int(inventory[index].rarity))
 	inventory.remove_at(index)
 	return true
 
@@ -201,7 +245,7 @@ func award_mastery(killing_skill:String)->Array[String]:
 	var ranked:Array[String]=[]
 	for id in loadout:
 		var rank:=skill_rank(id)
-		var experience:=skill_xp(id)+3+(6 if killing_skill==id else 0)
+		var experience:=skill_xp(id)+2+(3 if killing_skill==id else 0)
 		while rank<10 and experience>=BOOK.rank_needed(rank):
 			experience-=BOOK.rank_needed(rank)
 			rank+=1
@@ -232,11 +276,11 @@ func refund_talent(id:String)->bool:
 	return true
 
 func to_dict() -> Dictionary:
-	return {"version":4,"route":route,"expedition":expedition,"locked_items":locked_items,"level":level,"xp":xp,"points":points,"depth":depth,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
+	return {"version":5,"auto_salvage":auto_salvage,"route":route,"expedition":expedition,"locked_items":locked_items,"level":level,"xp":xp,"points":points,"depth":depth,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
 
 func restore(data: Dictionary) -> bool:
 	var version:=int(data.get("version",0))
-	if version not in [1,2,3,4]:
+	if version not in [1,2,3,4,5]:
 		return false
 	if not (data.get("inventory") is Array and data.get("equipment") is Dictionary and data.get("allocated") is Array):
 		return false
@@ -272,6 +316,10 @@ func restore(data: Dictionary) -> bool:
 	if version>=4 and data.get("locked_items") is Array:
 		for id in data.locked_items:
 			if id is String and ids.has(id) and id not in locked_items: locked_items.append(id)
+	auto_salvage.clear()
+	if version>=5 and data.get("auto_salvage") is Array:
+		for rarity in data.auto_salvage:
+			if (rarity is int or rarity is float) and float(rarity)==floorf(float(rarity)) and int(rarity)>=0 and int(rarity)<ITEMS.LABELS.size() and int(rarity) not in auto_salvage: auto_salvage.append(int(rarity))
 	allocated = TALENTS.validate(data.allocated)
 	points = clampi(int(data.get("points", 0)), 0, maxi(0, level - allocated.size()))
 	loadout=BOOK.ACTIONS.duplicate()

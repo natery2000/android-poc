@@ -29,6 +29,15 @@ func _render() -> void:
 	if not await _capture("res://build/preview-item.png"):
 		quit(1)
 		return
+	scene.hud.compare_mode=true
+	if not await _capture("res://build/preview-compare.png"):
+		quit(1)
+		return
+	scene.hud.compare_mode=false
+	scene.hud.modal="auto"
+	if not await _capture("res://build/preview-auto.png"):
+		quit(1)
+		return
 	scene.hud.modal="bulk"
 	scene.hud.bulk_rarity=0
 	if not await _capture("res://build/preview-salvage.png"):
@@ -52,6 +61,14 @@ func _render() -> void:
 	scene.state.points=3
 	scene.hud.talent_sel="archivist"
 	if not await _capture("res://build/preview-talents.png"):
+		quit(1)
+		return
+	scene.hud.talent_group="veil"
+	if not await _capture("res://build/preview-talent-branch.png"):
+		quit(1)
+		return
+	scene._open_menu()
+	if not await _capture("res://build/preview-menu.png"):
 		quit(1)
 		return
 	scene.state.depth=2

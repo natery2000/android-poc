@@ -77,7 +77,7 @@ func _run()->void:
 	check(c.allocate("origin"),"starting talent")
 	check(c.points==0 and c.stats().max_health==110,"talent applies")
 	check(not c.allocate("origin"),"no duplicate talent")
-	check(c.award_xp(100)==2 and c.level==3,"level up")
+	check(c.award_xp(223)==2 and c.level==3,"slower level up")
 	check(c.allocate("steel") and c.stats().power==27,"connected talent")
 	var armor:=ITEMS.roll(a,3,2,"bulwark")
 	check(c.pickup(armor),"pickup")
@@ -143,7 +143,7 @@ func _run()->void:
 	var migrated=CHARACTER.new()
 	check(migrated.restore(old_save),"v1 legacy save migrates")
 	check(migrated.equipment.weapon.id=="old-weapon" and near(migrated.equipment.weapon.stats.power,19.1),"legacy roll preserved")
-	check(migrated.level==8 and migrated.depth==4 and migrated.dust==23 and migrated.allocated.size()==3 and migrated.to_dict().version==4,"legacy progression preserved")
+	check(migrated.level==8 and migrated.depth==4 and migrated.dust==23 and migrated.allocated.size()==3 and migrated.to_dict().version==5,"legacy progression preserved")
 	var bad:=c.to_dict().duplicate(true)
 	bad.inventory[0].stats.power=999
 	var old_dust:int=loaded.dust
@@ -166,9 +166,38 @@ func _run()->void:
 	check(pack.bulk_salvage(1)=={"count":2,"dust":6,"shards":2,"sigils":0},"fine salvage payout across pages")
 	pack.begin_expedition(2)
 	pack.begin_expedition(1,true)
+	# Compare a forged replacement against the complete character, not merely the item.
+	var candidate:=ITEMS.roll(a,15,3,"sages_lantern")
+	var current_snapshot:Dictionary=pack.to_dict().duplicate(true)
+	var report:Dictionary=pack.compare_item(candidate)
+	check(not report.is_empty() and report.skills.size()==4 and pack.to_dict()==current_snapshot,"comparison is nonmutating and covers each equipped skill")
+	var actual=CHARACTER.new()
+	check(actual.restore(current_snapshot) and actual.pickup(candidate) and actual.equip(actual.inventory.size()-1),"comparison fixture swaps exact candidate")
+	var projected:Dictionary=pack.stats(candidate)
+	var actual_stats:Dictionary=actual.stats()
+	for key in STATS.DEFAULTS: check(near(projected[key],actual_stats[key]),"projected stat equals actual equip: "+key)
+	for row in report.skills:
+		var actual_plan:Dictionary=actual.skill_profile(row.id)
+		check(near(row.after,COMBAT.estimate_plan(actual_plan)/float(actual_plan.cooldown)),"comparison DPS equals actual equip")
+	var prior_bag:Array=pack.inventory.duplicate(true)
+	var prior_dust:int=pack.dust
+	check(pack.auto_salvage.is_empty() and not pack.toggle_auto_salvage(-1) and pack.toggle_auto_salvage(0),"auto-salvage requires explicit exact rarity opt-in")
+	var incoming:=ITEMS.roll(a,12,0)
+	check(pack.collect(incoming)=="salvaged" and pack.dust==prior_dust+1 and pack.inventory==prior_bag,"auto-salvage new Common only; existing locked and bag gear preserved")
+	var fine_drop:=ITEMS.roll(a,12,1)
+	check(pack.collect(fine_drop)=="picked" and pack.inventory[-1].id==fine_drop.id,"other rarity still collected")
+	check(pack.collect(fine_drop)=="" and pack.collect(pack.equipment.weapon)=="","duplicate and equipped item reject")
+	var auto_copy=CHARACTER.new()
+	check(auto_copy.restore(pack.to_dict()) and auto_copy.auto_salvage==[0],"auto-salvage persisted in schema 5")
+	while pack.inventory.size()<pack.CAPACITY: pack.pickup(ITEMS.roll(a,2,1))
+	check(pack.collect(ITEMS.roll(a,2,0))=="salvaged","auto-salvage works with full inventory")
+	check(pack.collect(ITEMS.roll(a,2,1))=="","unselected rarity not destroyed when full")
+	check(pack.toggle_auto_salvage(0) and pack.collect(ITEMS.roll(a,2,0))=="","toggle off prevents salvage")
 	var saved_route:Dictionary=pack.to_dict().duplicate(true)
 	var loaded_route=CHARACTER.new()
-	check(loaded_route.restore(saved_route) and loaded_route.route==1 and loaded_route.depth==2 and loaded_route.expedition==2 and loaded_route.is_locked(protected_id),"schema 4 persists route replay and lock")
+	check(loaded_route.restore(saved_route) and loaded_route.route==1 and loaded_route.depth==2 and loaded_route.expedition==2 and loaded_route.is_locked(protected_id),"schema 5 persists route replay and lock")
+	saved_route.version=4
+	check(loaded_route.restore(saved_route) and loaded_route.auto_salvage.is_empty(),"v4 defaults auto salvage off")
 	saved_route.version=3
 	check(loaded_route.restore(saved_route) and loaded_route.route==0 and loaded_route.expedition==0 and loaded_route.locked_items.is_empty(),"schema 3 migration defaults new fields")
 	for def in ITEMS.AFFIXES:
@@ -212,6 +241,7 @@ func _run()->void:
 			var bosses:=0
 			for spawn in map.spawn:
 				check(seen.has(DUNGEONS.tile_at(spawn.pos)),"spawn on reachable walkable tile")
+				check(spawn.room!=DUNGEONS.START_ROOM,"no enemy spawn in entry room")
 				if spawn.elite: elites+=1
 				if spawn.kind=="guardian": bosses+=1
 			check(bosses==1 and elites>=1+int(map.risk.elites),"elite budget and one guardian")
@@ -220,6 +250,24 @@ func _run()->void:
 	check(DUNGEONS.route_def(0).loot<DUNGEONS.route_def(1).loot and DUNGEONS.route_def(1).loot<DUNGEONS.route_def(2).loot,"route reward scales with risk")
 
 	# Skill catalog, progression, links, cast plans and graph.
+	var pacing=CHARACTER.new()
+	pacing.initialize(1)
+	check(pacing.xp_needed()==84 and pacing.award_xp(83)==0 and pacing.award_xp(1)==1,"first character level takes three times prior XP")
+	for i in 6: pacing.award_mastery("storm")
+	check(pacing.skill_rank("storm")==1,"starter mastery no longer levels every few kills")
+	var early:=COMBAT.profile("storm",pacing.stats())
+	check(early.chain==1 and near(early.hop_factor,0.65) and early.range<7.0 and early.hop_range<4.0,"Brand starts at two short-range hits with meaningful decay")
+	var powerbuild:=pacing.stats()
+	powerbuild.spell_power=16.0
+	powerbuild.power=27.5
+	powerbuild.storm_flat=10.0
+	var linked_storm:=COMBAT.profile("storm",powerbuild,[BOOK.support_def("weight"),BOOK.support_def("relay"),BOOK.support_def("conduction")],3)
+	check(linked_storm.chain==3 and near(linked_storm.hop_factor,0.78),"Brand clear support restores some chain reach without removing falloff")
+	check(COMBAT.estimate_plan(linked_storm)*pow(float(linked_storm.hop_factor),3)<27.0*1.2*1.55,"early fourth target cannot one-shot weakest Accursed normal")
+	var focused:=COMBAT.profile("storm",powerbuild,[BOOK.support_def("grounding")],3)
+	var plain:=COMBAT.profile("storm",powerbuild,[],3)
+	check(focused.chain==0 and near(COMBAT.estimate_plan(focused),COMBAT.estimate_plan(plain)*1.4),"Grounding improves first hit in exchange for coverage")
+	check(BOOK.eligible("storm","grounding",4) and BOOK.eligible("storm","conduction",3) and not BOOK.eligible("lance","grounding",4),"new supports are specific to chain skills")
 	var build=CHARACTER.new()
 	build.initialize(114)
 	check(build.loadout==BOOK.ACTIONS,"four starter action slots retained")
@@ -338,7 +386,8 @@ func _run()->void:
 	var scene=load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
-	check(scene.enemies.size()==18,"seeded zone")
+	check(scene.enemies.size()==17,"seeded zone without opening pack")
+	for e in scene.enemies: check(scene._distance(e.position,scene.world.start_pos)>=10.0,"starter court safe spawn radius")
 	var enemy=scene.enemies[0]
 	enemy.position=scene.hero.position+Vector3(0,0,-2)
 	var hp_before:float=enemy.hp
@@ -454,6 +503,7 @@ func _run()->void:
 	scene._physics_process(0.016)
 	check(scene.hud.modal=="descent","live gate opens route selection")
 	scene._choose_route(2,true)
+	check(scene.hud.modal=="loading" and scene.transitioning,"route immediately acknowledges loading and blocks duplicate input")
 	await process_frame
 	await process_frame
 	check(scene.state.depth==old_depth+1 and scene.state.route==2 and scene.state.expedition==2 and not scene.gate_open,"replay regenerates with selected risk")

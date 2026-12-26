@@ -15,6 +15,17 @@ var skill_slot:=0
 var talent_sel:="origin"
 signal restart_requested
 signal route_requested(route:int,replay:bool)
+signal menu_requested
+signal profile_requested(slot:int,reset:bool)
+var active_slot:=0
+var confirm_slot:=-1
+var profile_rows:Array=[]
+var menu_return:=""
+var loading_message:="Preparing the ruins…"
+var compare_mode:=false
+var compare_report:Dictionary={}
+var compare_page:=0
+var talent_group:="all"
 var bulk_rarity:=-1
 var route_selection:=0
 var map_tiles:Dictionary={}
@@ -96,6 +107,9 @@ func _process(delta:float)->void:
 	queue_redraw()
 
 func _input(event:InputEvent)->void:
+	if modal=="loading":
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode==KEY_I:
 			_toggle("bag")
@@ -106,8 +120,11 @@ func _input(event:InputEvent)->void:
 		elif event.physical_keycode==KEY_T:
 			_toggle("talents")
 			get_viewport().set_input_as_handled()
+		elif event.physical_keycode==KEY_M and modal=="":
+			menu_requested.emit()
+			get_viewport().set_input_as_handled()
 		elif event.physical_keycode==KEY_ESCAPE and modal!="" and modal!="death":
-			modal="bag" if modal=="bulk" else ""
+			_close_modal()
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenTouch:
 		if event.pressed:
@@ -128,7 +145,7 @@ func _input(event:InputEvent)->void:
 		_update_steer(event.position)
 
 func _toggle(which:String)->void:
-	if modal in ["death","bulk","descent"]: return
+	if modal in ["death","bulk","descent","loading","menu","reset_slot","auto"]: return
 	modal="" if modal==which else which
 	if OS.is_debug_build() and modal=="bag": print("GRAVENWAKE_BAG")
 	if OS.is_debug_build() and modal=="skills": print("GRAVENWAKE_SKILLBOOK")
@@ -137,6 +154,15 @@ func _toggle(which:String)->void:
 	selection=-1
 	equipped_slot=""
 	stat_view=false
+	compare_report.clear()
+	compare_mode=false
+
+func _close_modal()->void:
+	if modal in ["bulk","auto"]: modal="bag"
+	elif modal=="reset_slot": modal="menu"
+	elif modal=="menu": modal=menu_return
+	else: modal=""
+	held.clear()
 
 func _release(id:int)->void:
 	if id==finger:
@@ -153,12 +179,24 @@ func is_held(id:String)->bool:
 	return id in held.values()
 
 func _press(point:Vector2,index:int)->bool:
+	if modal=="loading": return true
 	for t in ui_targets:
 		if t.rect.has_point(point):
 			var action:String=t.action
 			match action:
 				"bag","talents","skills": _toggle(action)
-				"close": modal="bag" if modal=="bulk" else "";held.clear()
+				"close": _close_modal()
+				"menu": menu_requested.emit()
+				"switch_slot": profile_requested.emit(int(t.value),false)
+				"reset_choose": confirm_slot=int(t.value);modal="reset_slot"
+				"reset_confirm": profile_requested.emit(confirm_slot,true)
+				"auto_menu": modal="auto"
+				"auto_toggle": inventory_action.emit("auto",int(t.value))
+				"compare":
+					compare_mode=not compare_mode;compare_page=0;compare_report.clear()
+					if OS.is_debug_build() and compare_mode: print("GRAVENWAKE_COMPARE")
+				"compare_prev": compare_page=maxi(0,compare_page-1)
+				"compare_next": compare_page+=1
 				"bulk_choose":
 					bulk_rarity=int(t.value);modal="bulk"
 				"bulk_confirm":
@@ -172,7 +210,7 @@ func _press(point:Vector2,index:int)->bool:
 				"previous": page=maxi(0,page-1);selection=-1
 				"next": page=mini(maxi(0,ceili(float(state.inventory.size())/8.0)-1),page+1);selection=-1
 				"select":
-					selection=int(t.value);equipped_slot="";stat_view=false
+					selection=int(t.value);equipped_slot="";stat_view=false;compare_report.clear();compare_page=0
 				"loadout":
 					selection=-1;equipped_slot="";stat_view=false
 				"stats":
@@ -185,8 +223,10 @@ func _press(point:Vector2,index:int)->bool:
 				"equip","salvage","temper","inscribe","refine","ascend":
 					if selection>=0:
 						inventory_action.emit(action,selection)
+						compare_report.clear();compare_page=0
 						if action in ["equip","salvage"]: selection=-1
 				"talent_select": talent_sel=str(t.value)
+				"talent_group": talent_group=str(t.value)
 				"talent":talent_requested.emit(str(t.value))
 				"refund":talent_refund_requested.emit(str(t.value))
 				"skill_slot":skill_slot=int(t.value)
@@ -233,6 +273,9 @@ func _draw()->void:
 	ui_targets.clear()
 	var w:=size.x
 	var h:=size.y
+	if modal=="loading":
+		_draw_loading()
+		return
 	_panel(Rect2(18,18,300,155))
 	_text("GRAVENWAKE",Vector2(33,43),21,GOLD)
 	_fit_text("LV %d   /   DEPTH %d   /   %s" % [state.level,state.depth,route_name.to_upper()],Vector2(33,63),12,267,MUTED)
@@ -254,6 +297,7 @@ func _draw()->void:
 	_center_text("CLEARED  %d / %d" % [total-alive,required],Vector2(w/2,42),17,GOLD)
 	var objective:="GATE OPEN" if gate_open else (zone_name if map_tiles.is_empty() else ("GUARDIAN SLAIN" if boss_defeated else "GUARDIAN REQUIRED"))
 	_center_text(objective,Vector2(w/2,64),12,TEAL if gate_open else MUTED)
+	_button(Rect2(330,18,85,42),"MENU","menu")
 	_button(Rect2(w-335,18,100,42),"SKILLS","skills")
 	_button(Rect2(w-228,18,100,42),"GEAR  "+str(state.inventory.size()),"bag")
 	_button(Rect2(w-121,18,103,42),"TALENTS "+str(state.points),"talents")
@@ -288,13 +332,23 @@ func _draw()->void:
 	elif modal=="descent":
 		ui_targets.clear()
 		_draw_descent()
+	elif modal=="auto":
+		ui_targets.clear()
+		_draw_auto()
+	elif modal=="menu":
+		ui_targets.clear()
+		_draw_menu()
+	elif modal=="reset_slot":
+		ui_targets.clear()
+		_draw_reset()
 	elif modal=="death":
 		ui_targets.clear()
 		draw_rect(Rect2(0,0,w,h),Color(0.02,0.03,0.04,0.78))
 		_panel(Rect2(w/2-215,h/2-95,430,190))
 		_center_text("FALLEN",Vector2(w/2,h/2-38),33,RED)
 		_center_text("Return to the ruins with your gear.",Vector2(w/2,h/2+5),17,MUTED)
-		_button(Rect2(w/2-100,h/2+30,200,49),"RISE AGAIN","restart")
+		_button(Rect2(w/2-205,h/2+30,195,49),"RISE AGAIN","restart")
+		_button(Rect2(w/2+10,h/2+30,195,49),"CHARACTERS","menu")
 
 func _minimap(center:Vector2)->void:
 	draw_circle(center,75,BG)
@@ -386,6 +440,7 @@ func _draw_bag()->void:
 	_button(Rect2(left,top+432,90,32),"PREV","previous",null,page>0)
 	_text("PAGE %d / %d" % [page+1,maxi(1,ceili(float(state.inventory.size())/8.0))],Vector2(left+112,top+454),14,MUTED)
 	_button(Rect2(left+400,top+432,90,32),"NEXT","next",null,(page+1)*8<state.inventory.size())
+	_button(Rect2(left+259,top+432,130,32),"AUTO "+("OFF" if state.auto_salvage.is_empty() else str(state.auto_salvage.size())+" ON"),"auto_menu")
 	for r_index in 4:
 		var summary:Dictionary=state.bulk_summary(r_index)
 		var button:=Rect2(left+r_index*123,top+483,119,42)
@@ -399,7 +454,8 @@ func _draw_bag()->void:
 		_draw_stats(Vector2(rx,top+53))
 	elif selection>=0 and selection<state.inventory.size():
 		var protected:bool=state.is_locked(state.inventory[selection].id)
-		_button(Rect2(rx+275,top-15,235,39),"UNLOCK ITEM" if protected else "LOCK ITEM","lock")
+		_button(Rect2(rx+275,top-15,115,39),"UNLOCK" if protected else "LOCK","lock")
+		_button(Rect2(rx+400,top-15,110,39),"ROLLS" if compare_mode else "COMPARE","compare")
 		_draw_item(state.inventory[selection],Vector2(rx,top+52),false)
 	elif equipped_slot!="" and state.equipment.has(equipped_slot):
 		_draw_item(state.equipment[equipped_slot],Vector2(rx,top+52),true)
@@ -421,7 +477,26 @@ func _draw_item(item:Dictionary,start:Vector2,equipped:bool)->void:
 	_fit_text(item.name,start,22,500,ITEMS.COLORS[int(item.rarity)])
 	var sides:=ITEMS.counts(item)
 	_text("%s  •  ITEM LV %d  •  %d/%d P  %d/%d S" % [ITEMS.LABELS[int(item.rarity)].to_upper(),int(item.level),sides.prefix,ITEMS.LIMITS[int(item.rarity)],sides.suffix,ITEMS.LIMITS[int(item.rarity)]],Vector2(rx,y+23),13,MUTED)
-	y+=47
+	if compare_mode and not equipped:
+		_draw_comparison(item,start+Vector2(0,43))
+	else:
+		_draw_rolls(item,Vector2(rx,y+47))
+	var button_y:=start.y+283
+	if equipped:
+		_button(Rect2(rx,button_y,164,42),"UNEQUIP","unequip",ITEMS.SLOTS.find(item.slot),item.slot!="weapon" and state.inventory.size()<state.CAPACITY)
+	else:
+		_button(Rect2(rx,button_y,162,42),"EQUIP","equip")
+		_button(Rect2(rx+174,button_y,162,42),"SALVAGE","salvage",null,not state.is_locked(item.id))
+		_button(Rect2(rx+348,button_y,162,42),"TEMPER  5D","temper",null,state.can_craft(selection,"temper"))
+		_button(Rect2(rx,button_y+50,162,42),"INSCRIBE  3D","inscribe",null,state.can_craft(selection,"inscribe"))
+		_button(Rect2(rx+174,button_y+50,162,42),"REFINE  1S","refine",null,state.can_craft(selection,"refine"))
+		_button(Rect2(rx+348,button_y+50,162,42),"ASCEND  1G","ascend",null,state.can_craft(selection,"ascend"))
+		_fit_text("Refine rerolls within shown ranges; bar shows roll quality.",Vector2(rx,button_y+112),12,510,MUTED)
+		_text("D: dust   S: shard   G: sigil",Vector2(rx,button_y+132),12,MUTED)
+
+func _draw_rolls(item:Dictionary,start:Vector2)->void:
+	var rx:=start.x
+	var y:=start.y
 	for key in item.base_stats:
 		_fit_text("Base  "+ITEMS.format_stat(key,item.base_stats[key]),Vector2(rx,y),15,500,INK)
 		y+=21
@@ -438,18 +513,47 @@ func _draw_item(item:Dictionary,start:Vector2,equipped:bool)->void:
 			y+=21
 	if item.affixes.is_empty():
 		_text("No explicit modifiers.",Vector2(rx,y),15,MUTED)
-	var button_y:=start.y+283
-	if equipped:
-		_button(Rect2(rx,button_y,164,42),"UNEQUIP","unequip",ITEMS.SLOTS.find(item.slot),item.slot!="weapon" and state.inventory.size()<state.CAPACITY)
-	else:
-		_button(Rect2(rx,button_y,162,42),"EQUIP","equip")
-		_button(Rect2(rx+174,button_y,162,42),"SALVAGE","salvage",null,not state.is_locked(item.id))
-		_button(Rect2(rx+348,button_y,162,42),"TEMPER  5D","temper",null,state.can_craft(selection,"temper"))
-		_button(Rect2(rx,button_y+50,162,42),"INSCRIBE  3D","inscribe",null,state.can_craft(selection,"inscribe"))
-		_button(Rect2(rx+174,button_y+50,162,42),"REFINE  1S","refine",null,state.can_craft(selection,"refine"))
-		_button(Rect2(rx+348,button_y+50,162,42),"ASCEND  1G","ascend",null,state.can_craft(selection,"ascend"))
-		_fit_text("Refine rerolls within shown ranges; bar shows roll quality.",Vector2(rx,button_y+112),12,510,MUTED)
-		_text("D: dust   S: shard   G: sigil",Vector2(rx,button_y+132),12,MUTED)
+
+func _delta_color(value:float)->Color:
+	return TEAL if value>0.0001 else (RED if value< -0.0001 else MUTED)
+
+func _draw_comparison(item:Dictionary,start:Vector2)->void:
+	if compare_report.is_empty(): compare_report=state.compare_item(item)
+	if compare_report.is_empty(): return
+	var rx:=start.x
+	var y:=start.y
+	var current:Dictionary=compare_report.equipped
+	_fit_text("Replace: "+str(current.get("name","empty "+str(item.slot)+" slot")),start,13,510,GOLD)
+	_text("ONE-TARGET DPS",Vector2(rx,y+22),12,MUTED)
+	_text("NOW",Vector2(rx+236,y+22),11,MUTED)
+	_text("IF EQUIPPED",Vector2(rx+320,y+22),11,MUTED)
+	_text("CHANGE",Vector2(rx+425,y+22),11,MUTED)
+	for i in compare_report.skills.size():
+		var row:Dictionary=compare_report.skills[i]
+		var pos:=Vector2(rx,y+41+i*18)
+		_fit_text(COMBAT.SKILLS[row.id].name,pos,13,228)
+		_text("%.1f" % row.before,pos+Vector2(237,0),13)
+		_text("%.1f" % row.after,pos+Vector2(320,0),13)
+		_text("%+.1f" % row.delta,pos+Vector2(425,0),13,_delta_color(row.delta))
+	var changes:Array=compare_report.changes
+	var pages:=maxi(1,ceili(float(changes.size())/5.0))
+	compare_page=clampi(compare_page,0,pages-1)
+	_text("CHANGED CHARACTER STATS",Vector2(rx,y+120),12,GOLD)
+	if changes.is_empty(): _text("No stat changes",Vector2(rx,y+143),13,MUTED)
+	for i in range(compare_page*5,mini(changes.size(),compare_page*5+5)):
+		var row:Dictionary=changes[i]
+		var pos:=Vector2(rx,y+139+(i-compare_page*5)*17)
+		_fit_text(STATS.LABELS[row.key],pos,12,225)
+		var factor:=100.0 if row.key in STATS.RATIOS else 1.0
+		var suffix:="%" if row.key in STATS.RATIOS else ""
+		_text("%.1f%s" % [float(row.before)*factor,suffix],pos+Vector2(236,0),12)
+		_text("%.1f%s" % [float(row.after)*factor,suffix],pos+Vector2(320,0),12)
+		_text("%+.1f%s" % [float(row.delta)*factor,suffix],pos+Vector2(425,0),12,_delta_color(row.delta))
+	if pages>1:
+		_button(Rect2(rx+322,y+112,41,24),"<","compare_prev",null,compare_page>0)
+		_text("%d/%d" % [compare_page+1,pages],Vector2(rx+372,y+128),12,MUTED)
+		_button(Rect2(rx+420,y+112,41,24),">","compare_next",null,compare_page<pages-1)
+	_fit_text("DPS: first hit, neutral target; excludes focus limits, chains and ailments.",Vector2(rx,y+226),11,510,MUTED)
 
 func _draw_stats(start:Vector2)->void:
 	var stats:Dictionary=state.stats()
@@ -504,65 +608,151 @@ func _draw_skills()->void:
 	_text("MAX" if rank==10 else "%d/%d XP" % [state.skill_xp(skill),BOOK.rank_needed(rank)],Vector2(rx+260,y+20),11,MUTED)
 	_text("Mastery %d/10   +%d bonus   Links %d/%d" % [rank,plan.rank-rank,linked.size(),cap],Vector2(rx,y+36),14,MUTED)
 	_text("Focus %.1f  •  Cooldown %.2fs  •  Avg. hit %.1f" % [plan.cost,plan.cooldown,COMBAT.estimate_plan(plan)],Vector2(rx,y+57),15,INK)
-	_text("Shots %d  /  Pierce %d  /  Chain %d  /  Range %.1f" % [plan.projectiles,plan.pierce,plan.chain,plan.range],Vector2(rx,y+79),14,MUTED)
+	if skill=="storm":
+		_text("Targets %d  •  Hop damage %.0f%%  •  Range %.1f" % [int(plan.chain)+1,float(plan.hop_factor)*100.0,plan.range],Vector2(rx,y+79),14,MUTED)
+	else:
+		_text("Shots %d  /  Pierce %d  /  Chain %d  /  Range %.1f" % [plan.projectiles,plan.pierce,plan.chain,plan.range],Vector2(rx,y+79),14,MUTED)
 	_text("SUPPORTS — TAP TO LINK / UNLINK",Vector2(rx,y+107),14,GOLD)
 	for i in BOOK.SUPPORTS.size():
 		var support:Dictionary=BOOK.SUPPORTS[i]
 		var col:=i%2
 		var row:=floori(i/2.0)
-		var rect:=Rect2(rx+col*285,y+118+row*51,275,46)
+		var rect:=Rect2(rx+col*285,y+118+row*43,275,40)
 		var owned:bool=int(support.level)<=state.level
 		var eligible:bool=BOOK.eligible(skill,support.id,state.level)
 		var linked_here:bool=support.id in linked
 		draw_style_box(small_style,rect)
 		var color:=GOLD if linked_here else (INK if eligible else MUTED)
 		_text(support.name,rect.position+Vector2(9,17),15,color)
-		_fit_text(support.desc,rect.position+Vector2(9,36),12,255,color)
+		_fit_text(support.desc,rect.position+Vector2(9,33),12,255,color)
 		if not owned: _text("LV "+str(support.level),rect.position+Vector2(223,17),11,MUTED)
 		elif not eligible: _text("—",rect.position+Vector2(249,17),13,MUTED)
 		if linked_here: draw_rect(rect,GOLD,false,2)
 		if eligible and (linked_here or linked.size()<cap): ui_targets.append({"rect":rect,"action":"support","value":support.id})
-	_text("2nd link: mastery 3 or char. level 6 • 3rd: mastery 6 or char. level 12",Vector2(rx,y+448),12,MUTED)
-	_text("Rank bonuses: Archivist, Sage’s Lantern, Studied prefix (item lv 7+).",Vector2(rx,y+464),12,MUTED)
+	_fit_text("2nd support: mastery 3 or LV6 • 3rd: mastery 6 or LV12",Vector2(rx,y+436),12,570,MUTED)
+	_text("Rank bonuses: Archivist, Sage’s Lantern, Studied prefix (item lv 7+).",Vector2(rx,y+452),12,MUTED)
 
 func _draw_talents()->void:
 	var r:=_modal_background("DISCIPLINES   /   %d POINTS" % state.points)
-	var origin:=Vector2(r.position.x+84,r.position.y+105)
-	var spacing:=Vector2((r.size.x-168)/8.0,76)
+	var groups:=["all","iron","veil","trail"]
+	for i in groups.size():
+		var group:String=groups[i]
+		var rect:=Rect2(r.position.x+30+i*125,r.position.y+62,117,38)
+		_button(rect,"OVERVIEW" if group=="all" else group.to_upper(),"talent_group",group)
+		if talent_group==group: draw_rect(rect,GOLD,false,2)
+	_text("Gold: owned   •   Bright: available   •   Gray: locked",Vector2(r.position.x+555,r.position.y+86),13,MUTED)
 	var coords:Dictionary={}
+	var center:=r.get_center().x
+	var origin_y:=r.position.y+124
+	var step_x:=(r.size.x-140)/8.0 if talent_group=="all" else 270.0
+	var step_y:=54.0
+	var base_col:float=4 if talent_group=="all" else float({"iron":1,"veil":4,"trail":7}.get(talent_group,4))
+	var node_width:=minf(110,step_x-8) if talent_group=="all" else 244.0
 	for node in TALENTS.NODES:
-		coords[node.id]=origin+Vector2(int(node.col)*spacing.x,int(node.row)*spacing.y)
+		if talent_group!="all" and node.group not in [talent_group,"core"]: continue
+		coords[node.id]=Vector2(center if node.id=="origin" else center+(float(node.col)-base_col)*step_x,origin_y+float(node.row)*step_y)
 	for node in TALENTS.NODES:
+		if not coords.has(node.id): continue
 		for requirement in node.requires+node.any:
-			draw_line(coords[requirement],coords[node.id],GOLD if node.id in state.allocated and requirement in state.allocated else Color("#4d4b45"),2,true)
+			if coords.has(requirement):
+				var both:bool=node.id in state.allocated and requirement in state.allocated
+				draw_line(coords[requirement],coords[node.id],GOLD if both else Color("#625b50"),3 if both else 1.5,true)
 	for node in TALENTS.NODES:
+		if not coords.has(node.id): continue
 		var point:Vector2=coords[node.id]
-		var rect:=Rect2(point-Vector2(52,24),Vector2(104,48))
+		var rect:=Rect2(point-Vector2(node_width*0.5,20),Vector2(node_width,40))
 		var owned:bool=node.id in state.allocated
-		var available:=TALENTS.can_allocate(node.id,state.allocated,state.points)
-		var group:Color={"core":GOLD,"iron":Color("#b18165"),"veil":Color("#8fadd0"),"trail":Color("#a3bb8e")}[node.group]
+		var connected:=TALENTS.can_allocate(node.id,state.allocated,1)
+		var group_color:Color={"core":GOLD,"iron":Color("#d19a75"),"veil":Color("#9dbbe2"),"trail":Color("#b1cb93")}[node.group]
+		var available:bool=connected and state.points>0
 		draw_style_box(small_style,rect)
-		draw_rect(rect,GOLD if owned else (group if available else Color("#535650")),false,2)
+		if owned: draw_rect(rect.grow(-2),Color(0.48,0.35,0.13,0.32))
+		draw_rect(rect,GOLD if owned else (group_color if available else Color("#535650")),false,2 if owned or available else 1)
 		if talent_sel==node.id: draw_rect(rect.grow(3),TEAL,false,2)
+		var color:Color=GOLD if owned else (INK if available else MUTED)
 		var label:String=node.name
-		if label.length()>14: label=label.replace(" ","
-")
-		var split:=label.split("
-")
-		if split.size()>1:
-			_center_text(split[0],point+Vector2(0,-2),12,GOLD if owned else INK)
-			_center_text(split[1],point+Vector2(0,12),12,GOLD if owned else INK)
-		else:
-			_center_text(label,point+Vector2(0,4),12,GOLD if owned else INK)
-		if node.major: draw_circle(point+Vector2(41,-15),3.5,Color("#e0a060"))
+		if node.major: label="◆ "+label
+		_fit_text(label,rect.position+Vector2(7,17 if talent_group!="all" else 24),14 if talent_group!="all" else 12,rect.size.x-14,color)
+		if talent_group!="all": _fit_text(node.desc,rect.position+Vector2(7,33),11,rect.size.x-14,MUTED)
 		ui_targets.append({"rect":rect,"action":"talent_select","value":node.id})
 	var selected:=TALENTS.find(talent_sel)
 	if selected.is_empty(): selected=TALENTS.find("origin")
-	var y:=r.end.y-66
-	_panel(Rect2(r.position.x+22,y-2,r.size.x-44,56))
-	_fit_text(selected.name+"  •  "+selected.desc,Vector2(r.position.x+40,y+25),17,r.size.x-440,GOLD)
-	_button(Rect2(r.end.x-342,y+6,154,42),"REFUND 1D","refund",selected.id,state.dust>=1 and TALENTS.can_refund(selected.id,state.allocated))
-	_button(Rect2(r.end.x-176,y+6,154,42),"ALLOCATE","talent",selected.id,TALENTS.can_allocate(selected.id,state.allocated,state.points))
+	var y:=r.end.y-76
+	_panel(Rect2(r.position.x+22,y-5,r.size.x-44,69))
+	var x:=r.position.x+40
+	_fit_text(selected.name+" — "+selected.desc,Vector2(x,y+19),16,r.size.x-414,GOLD)
+	var status:="Allocated" if selected.id in state.allocated else ("Ready to allocate" if TALENTS.can_allocate(selected.id,state.allocated,state.points) else ("Need a talent point" if TALENTS.can_allocate(selected.id,state.allocated,1) else "Requires connected talent"))
+	var missing:Array[String]=[]
+	for req in selected.requires:
+		if req not in state.allocated: missing.append(TALENTS.find(req).name)
+	if not selected.any.is_empty():
+		var unlocked:=false
+		var options:Array[String]=[]
+		for req in selected.any:
+			if req in state.allocated: unlocked=true
+			options.append(TALENTS.find(req).name)
+		if not unlocked: missing.append(" or ".join(options))
+	if not missing.is_empty(): status+=": "+", ".join(missing)
+	_fit_text(status,Vector2(x,y+42),13,r.size.x-414,TEAL if selected.id in state.allocated or TALENTS.can_allocate(selected.id,state.allocated,state.points) else MUTED)
+	_button(Rect2(r.end.x-342,y+11,154,42),"REFUND 1D","refund",selected.id,state.dust>=1 and TALENTS.can_refund(selected.id,state.allocated))
+	_button(Rect2(r.end.x-176,y+11,154,42),"ALLOCATE","talent",selected.id,TALENTS.can_allocate(selected.id,state.allocated,state.points))
+
+func _draw_auto()->void:
+	var r:=_modal_background("AUTO-SALVAGE")
+	var x:=r.position.x+45
+	_text("Choose exact rarities to salvage on pickup.",Vector2(x,r.position.y+95),21,GOLD)
+	_text("Only newly collected ground loot is affected. Your existing bag and equipped items are safe.",Vector2(x,r.position.y+125),16,MUTED)
+	for i in ITEMS.LABELS.size():
+		var rect:=Rect2(x,r.position.y+150+i*76,r.size.x-90,64)
+		draw_style_box(small_style,rect)
+		var enabled:bool=i in state.auto_salvage
+		_text(ITEMS.LABELS[i],rect.position+Vector2(20,38),20,ITEMS.COLORS[i])
+		var value:Dictionary=state.salvage_value(i)
+		_text("+%d dust   +%d shards   +%d sigils" % [value.dust,value.shards,value.sigils],rect.position+Vector2(225,39),15,MUTED)
+		_button(Rect2(rect.end.x-181,rect.position.y+9,160,46),"ON  ✓" if enabled else "OFF","auto_toggle",i)
+		if enabled: draw_rect(rect,TEAL,false,2)
+	_text("CAUTION: every new item of an enabled rarity is destroyed, even a potential upgrade.",Vector2(x,r.end.y-115),16,RED)
+	_text("Settings are saved separately per character. Toggle off at any time.",Vector2(x,r.end.y-86),15,MUTED)
+	_button(Rect2(r.end.x-255,r.end.y-66,210,45),"BACK TO GEAR","close")
+
+func _draw_loading()->void:
+	draw_rect(Rect2(Vector2.ZERO,size),Color("#191812"))
+	var center:=size*0.5
+	_center_text("GRAVENWAKE",center+Vector2(0,-62),32,GOLD)
+	_center_text(loading_message,center+Vector2(0,0),23,INK)
+	_center_text("Loading — please wait",center+Vector2(0,40),16,MUTED)
+	# Deliberate indeterminate acknowledgement, not a fake percent.
+	draw_line(center+Vector2(-145,58),center+Vector2(145,58),BORDER,3)
+	draw_line(center+Vector2(-60,58),center+Vector2(60,58),GOLD,3)
+
+func _draw_menu()->void:
+	var r:=_modal_background("CHARACTERS")
+	var x:=r.position.x+35
+	_text("Choose a character. Each slot keeps its own gear, talents and progress.",Vector2(x,r.position.y+91),17,MUTED)
+	for i in profile_rows.size():
+		var data:Dictionary=profile_rows[i]
+		var rect:=Rect2(x,r.position.y+118+i*125,r.size.x-70,111)
+		draw_style_box(small_style,rect)
+		var active:=i==active_slot
+		if active: draw_rect(rect,GOLD,false,2)
+		_text("CHARACTER %d%s" % [i+1,"  •  ACTIVE" if active else ""],rect.position+Vector2(18,31),19,GOLD if active else INK)
+		var status:String=data.status
+		var details:="Empty save slot" if status=="empty" else ("Save unreadable" if status=="invalid" else "LEVEL %d   /   DEPTH %d   /   %s" % [data.get("level",1),data.get("depth",1),DUNGEONS.route_def(int(data.get("route",0))).name])
+		_text(details,rect.position+Vector2(18,72),17,RED if status=="invalid" else MUTED)
+		_button(Rect2(rect.end.x-225,rect.position.y+33,205,48),"NEW CHARACTER" if status=="empty" else ("CONTINUE" if active else "LOAD CHARACTER"),"switch_slot",i,status!="invalid")
+		if status!="empty": _button(Rect2(rect.end.x-414,rect.position.y+33,175,48),"RESET SLOT","reset_choose",i)
+	_text("Your active character is saved before switching.",Vector2(x,r.end.y-66),15,MUTED)
+	_button(Rect2(r.end.x-258,r.end.y-75,222,47),"RETURN TO GAME","close")
+	if not messages.is_empty() and (messages[0].begins_with("Could not") or messages[0].begins_with("Cannot")): _fit_text(messages[0],Vector2(x,r.end.y-37),13,r.size.x-300,RED)
+
+func _draw_reset()->void:
+	var r:=_modal_background("RESET CHARACTER")
+	var x:=r.get_center().x
+	_center_text("Permanently replace character %d?" % (confirm_slot+1),Vector2(x,236),28,RED)
+	_center_text("All gear, levels, talents and currency in that slot will be lost.",Vector2(x,292),17,MUTED)
+	_center_text("Other character slots will not change.",Vector2(x,332),17,TEAL)
+	_button(Rect2(x-260,435,240,55),"CANCEL","close")
+	_button(Rect2(x+20,435,240,55),"RESET & START NEW","reset_confirm")
 
 func _draw_bulk()->void:
 	var r:=_modal_background("BULK SALVAGE")

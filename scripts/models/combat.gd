@@ -6,7 +6,7 @@ const SKILLS := {
 	"lance":{"name":"Ember Lance","cost":9.0,"cooldown":0.87,"multiplier":1.65,"range":21.0,"tags":["spell","projectile"],"mix":{"fire":1.0},"power":0.75,"spell":1.6,"ailment":0.55},
 	"dash":{"name":"Veil Step","cost":7.0,"cooldown":2.15,"multiplier":0.70,"range":4.3,"tags":["attack","movement","area"],"mix":{"physical":0.4,"void":0.6},"power":1.0,"spell":0.0,"ailment":0.12},
 	"rime":{"name":"Rime Wake","cost":12.0,"cooldown":1.55,"multiplier":1.15,"range":4.7,"tags":["spell","area"],"mix":{"frost":1.0},"power":0.6,"spell":1.9,"ailment":1.0},
-	"storm":{"name":"Static Brand","cost":15.0,"cooldown":1.8,"multiplier":1.15,"range":9.0,"tags":["spell","chain"],"mix":{"storm":1.0},"power":0.65,"spell":1.8,"ailment":0.70},
+	"storm":{"name":"Static Brand","cost":15.0,"cooldown":1.85,"multiplier":0.95,"range":6.8,"tags":["spell","chain"],"mix":{"storm":1.0},"power":0.45,"spell":1.5,"ailment":0.50,"flat_effectiveness":0.70},
 	"barbs":{"name":"Briar Volley","cost":8.0,"cooldown":0.78,"multiplier":1.12,"range":18.0,"tags":["attack","projectile"],"mix":{"physical":0.75,"frost":0.25},"power":1.0,"spell":0.0,"ailment":0.25},
 	"gloam":{"name":"Gloam Orb","cost":11.0,"cooldown":0.95,"multiplier":1.7,"range":20.0,"tags":["spell","projectile"],"mix":{"void":1.0},"power":0.55,"spell":2.2,"ailment":0.18},
 	"maul":{"name":"Grave Hammer","cost":10.0,"cooldown":1.25,"multiplier":1.85,"range":4.0,"tags":["attack","melee","area"],"mix":{"physical":1.0},"power":1.0,"spell":0.0,"ailment":0.45},
@@ -61,7 +61,7 @@ static func packet(id:String,stats:Dictionary,modifiers:Array=[],rank:=1)->Dicti
 	var more:=1.0
 	for type in TYPES:
 		raw[type]=base*float(skill.mix.get(type,0.0))
-		if not skill.mix.is_empty(): raw[type]+=float(stats.get(type+"_flat",0.0))
+		if not skill.mix.is_empty(): raw[type]+=float(stats.get(type+"_flat",0.0))*float(skill.get("flat_effectiveness",1.0))
 	# Conversion is applied to raw components first (no double application of type increases).
 	_convert(raw,"physical","fire",float(stats.get("physical_to_fire",0.0)))
 	for modifier in modifiers:
@@ -86,10 +86,12 @@ static func profile(id:String,stats:Dictionary,modifiers:Array=[],rank:=1)->Dict
 	var effective_rank:=clampi(rank+roundi(float(stats.get("skill_rank_bonus",0))),1,15)
 	var projectiles:=1+roundi(float(stats.get("projectile_count",0))) if "projectile" in tags else 0
 	var pierce:=roundi(float(stats.get("pierce_count",0))) if "projectile" in tags else 0
-	var chain:=2+roundi(float(stats.get("chain_count",0))) if "chain" in tags else (roundi(float(stats.get("chain_count",0))) if "projectile" in tags else 0)
+	var chain:=1+roundi(float(stats.get("chain_count",0))) if "chain" in tags else (roundi(float(stats.get("chain_count",0))) if "projectile" in tags else 0)
 	var area:float=float(stats.get("area_inc",0)) if "area" in tags else 0.0
 	var cost_factor:=1.0-clampf(float(stats.get("cost_reduction",0)),0,0.65)
 	var recovery:=1.0
+	var hop_factor:=0.65 if id=="storm" else 0.88
+	var first_factor:=1.0
 	var ailment:float=float(skill.ailment)+float(stats.get("ailment_chance",0))
 	for mod in modifiers:
 		if not matches(skill,mod): continue
@@ -98,12 +100,15 @@ static func profile(id:String,stats:Dictionary,modifiers:Array=[],rank:=1)->Dict
 			projectiles+=int(mod.get("projectiles",0))
 			pierce+=int(mod.get("pierce",0))
 		if "chain" in tags or "projectile" in tags: chain+=int(mod.get("chain",0))
+		if "chain" in tags:
+			hop_factor+=float(mod.get("hop_factor",0.0))
+			first_factor*=float(mod.get("first_factor",1.0))
 		if "area" in tags: area+=float(mod.get("area",0.0))
 		cost_factor*=maxf(0.1,float(mod.get("cost",1.0)))
 		recovery*=maxf(0.15,float(mod.get("cooldown",1.0)))
 		ailment+=float(mod.get("ailment",0.0))
 		source.crit_chance=clampf(float(source.get("crit_chance",0))+float(mod.get("crit",0.0)),0,0.95)
-	return {"id":id,"source":source,"packet":packet(id,stats,modifiers,effective_rank),"cost":maxf(0,float(skill.cost)*cost_factor),"cooldown":maxf(0.1,cooldown(id,stats)*recovery),"range":float(skill.range)*sqrt(maxf(0.35,1.0+area)),"projectiles":clampi(projectiles,0,7),"pierce":clampi(pierce,0,5),"chain":clampi(chain,0,6),"ailment":clampf(ailment,0,1),"rank":effective_rank}
+	return {"id":id,"source":source,"packet":packet(id,stats,modifiers,effective_rank),"cost":maxf(0,float(skill.cost)*cost_factor),"cooldown":maxf(0.1,cooldown(id,stats)*recovery),"range":float(skill.range)*sqrt(maxf(0.35,1.0+area)),"projectiles":clampi(projectiles,0,7),"pierce":clampi(pierce,0,5),"chain":clampi(chain,0,6),"hop_factor":clampf(hop_factor,0.30,0.85),"first_factor":first_factor,"hop_range":3.8 if id=="storm" else 5.5,"ailment":clampf(ailment,0,1),"rank":effective_rank}
 
 static func sum_damage(components:Dictionary)->float:
 	var amount:=0.0
@@ -155,4 +160,4 @@ static func estimate(id:String,stats:Dictionary,target:Dictionary={})->float:
 static func estimate_plan(plan:Dictionary)->float:
 	var source:Dictionary=plan.source
 	var crit:=clampf(float(source.get("crit_chance",0)),0,0.95)
-	return sum_damage(plan.packet)*(1.0+crit*(float(source.get("crit_multiplier",1.65))-1.0))
+	return sum_damage(plan.packet)*float(plan.get("first_factor",1.0))*(1.0+crit*(float(source.get("crit_multiplier",1.65))-1.0))

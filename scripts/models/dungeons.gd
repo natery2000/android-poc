@@ -77,9 +77,10 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int)->Diction
 	var spawn:Array[Dictionary]=[]
 	var elite_candidates:Array[int]=[]
 	for room in rooms:
+		if room==START_ROOM: continue
 		var origin:=center(room)
 		var positions:=[Vector2i(0,-1),Vector2i(-1,0),Vector2i(1,0),Vector2i(-1,-1),Vector2i(1,-1),Vector2i(0,1),Vector2i(-1,1),Vector2i(1,1)]
-		var amount:=3 if room==START_ROOM else (4+mini(1,floori(float(depth)/4.0))+int(risk.pack))
+		var amount:=4+mini(1,floori(float(depth)/4.0))+int(risk.pack)
 		if room==boss_room: amount=2+int(risk.pack)
 		for i in amount:
 			var typ:String="stalker" if i%3==0 else (biome.enemy if i%3==1 else "caster")

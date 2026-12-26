@@ -80,9 +80,9 @@ func build(seed_value: int, depth: int, route:int=0, expedition:int=0) -> void:
 		_torch(pos)
 	_add_set_dressing(rng)
 	_build_gate()
-	# Seeded encounter layout. The opening pack is deliberately within sight.
-	spawn_plan = [{"pos":Vector3(0,0.08,8.0),"kind":"stalker"},{"pos":Vector3(3.7,0.08,6.8),"kind":"stalker"},{"pos":Vector3(-4.4,0.08,6),"kind":"caster"}]
-	var bases := [Vector3(-10,0,4),Vector3(11,0,4),Vector3(-12,0,-4),Vector3(10,0,-4),Vector3(-7,0,-12),Vector3(8,0,-11),Vector3(0,0,-7)]
+	# The entrance court begins clear. First foes are beyond the shelter.
+	spawn_plan = []
+	var bases := [Vector3(-10,0,1),Vector3(11,0,1),Vector3(-12,0,-4),Vector3(10,0,-4),Vector3(-7,0,-12),Vector3(8,0,-11),Vector3(0,0,-7),Vector3(0,0,1)]
 	for i in bases.size():
 		var amount := 2 + (1 if depth > 2 and i%2 == 0 else 0)
 		for j in amount:

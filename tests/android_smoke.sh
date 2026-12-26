@@ -165,13 +165,13 @@ done
 # Coordinates from the same landscape scaling, preserving the first launch's
 # device dimensions. Inspect a Mythic, refine, lock one Common, salvage the
 # other unlocked Common, then verify the actual persisted inventory.
-read -r ix iy rx ry px py qx qy bx by ux uy < <(python3 - <<'PY2'
+read -r ix iy rx ry px py qx qy bx by ux uy dx dy mx my zx zy ox oy ex ey sx2 sy2 sx1 sy1 < <(python3 - <<'PY2'
 import struct
 with open("build/emulator-smoke/dungeon.png","rb") as f:
     w,h=struct.unpack(">II",f.read(24)[16:24])
 s=min(w/1280,h/720)
 left=(w-1280*s)/2; top=(h-720*s)/2
-points=[(250,325),(885,538),(250,221),(1010,136),(168,636),(775,536)]
+points=[(250,325),(885,538),(250,221),(1010,136),(168,636),(775,536),(1086,136),(373,39),(432,581),(1050,227),(1045,630),(1045,347),(1045,223)]
 print(*(int(round(v)) for x,y in points for v in (left+x*s,top+y*s)))
 PY2
 )
@@ -181,8 +181,16 @@ sleep 2
 adb shell input tap "$ix" "$iy"
 sleep 2
 adb exec-out screencap -p > build/emulator-smoke/roll-ranges.png
+adb shell input tap "$dx" "$dy"
+wait_for_marker GRAVENWAKE_COMPARE 15
+sleep 1
+adb exec-out screencap -p > build/emulator-smoke/compare.png
 adb shell input tap "$rx" "$ry"
 wait_for_marker GRAVENWAKE_REFINE 15
+sleep 1
+adb exec-out screencap -p > build/emulator-smoke/compare-after-refine.png
+adb shell input tap "$dx" "$dy"
+sleep 1
 adb shell input tap "$px" "$py"
 sleep 2
 adb shell input tap "$qx" "$qy"
@@ -192,6 +200,15 @@ sleep 2
 adb exec-out screencap -p > build/emulator-smoke/bulk-confirm.png
 adb shell input tap "$ux" "$uy"
 wait_for_marker "GRAVENWAKE_BULK 0 1" 15
+sleep 1
+adb shell input tap "$zx" "$zy"
+sleep 1
+adb shell input tap "$ox" "$oy"
+wait_for_marker "GRAVENWAKE_AUTO 0 true" 15
+sleep 1
+adb exec-out screencap -p > build/emulator-smoke/auto-salvage.png
+adb shell input tap "$ex" "$ey"
+sleep 1
 adb exec-out run-as "$package" cat "$save_path" > build/emulator-smoke/fixture-result.json
 python3 - <<'PY2'
 import json
@@ -202,15 +219,45 @@ assert ids == [item["id"] for i,item in enumerate(before["inventory"]) if i!=2],
 assert set(after["locked_items"])=={before["inventory"][0]["id"],before["inventory"][1]["id"]}
 assert after["dust"]==before["dust"]+1 and after["shards"]==before["shards"]-1
 assert after["equipment"]==before["equipment"]
+assert after["version"]==5 and after["auto_salvage"]==[0], "Schema migration or auto-salvage persist failed"
 old=before["inventory"][3]["affixes"]; new=after["inventory"][2]["affixes"]
 assert [(a["id"],a["tier"]) for a in old]==[(a["id"],a["tier"]) for a in new]
-print("FIXTURE_OK: exact-rarity salvage, locks, currency, and tier-preserving Refine persisted")
+print("FIXTURE_OK: schema 4 migration, auto-salvage setting, exact-rarity salvage, locks, currency, and tier-preserving Refine persisted")
 PY2
 adb logcat -d -v brief > build/emulator-smoke/live-log.txt
 if grep -E 'SCRIPT ERROR:|FATAL EXCEPTION|SceneShaderGLES3: Program linking failed' build/emulator-smoke/live-log.txt; then
   echo "Android dungeon runtime error" >&2
   exit 1
 fi
+# Character menu: create a separate character, confirm independent progress,
+# reload the original slot, and check original gear and progress stayed intact.
+adb shell input tap "$cx" "$cy"
+sleep 1
+adb shell input tap "$mx" "$my"
+wait_for_marker GRAVENWAKE_MENU 15
+sleep 1
+adb exec-out screencap -p > build/emulator-smoke/characters.png
+adb shell input tap "$sx2" "$sy2"
+wait_for_marker GRAVENWAKE_LOADING 15
+wait_for_marker "GRAVENWAKE_PROFILE 2" 60
+sleep 1
+slot_two=$(adb shell run-as "$package" find files -name gravenwake-slot-2.json | tr -d '\r' | head -n 1)
+[[ "$slot_two" =~ ^files/[a-zA-Z0-9_./-]+$ ]]
+adb exec-out run-as "$package" cat "$slot_two" > build/emulator-smoke/slot-two.json
+python3 - <<'PY2'
+import json
+fresh=json.load(open("build/emulator-smoke/slot-two.json"))
+assert fresh["level"]==1 and fresh["depth"]==1 and fresh["inventory"]==[] and fresh["auto_salvage"]==[]
+print("PROFILE_NEW_OK: independent level 1 character")
+PY2
+adb shell input tap "$mx" "$my"
+sleep 2
+adb shell input tap "$sx1" "$sy1"
+wait_for_marker "GRAVENWAKE_PROFILE 1" 60
+adb exec-out run-as "$package" cat "$save_path" > build/emulator-smoke/profile-return.json
+cmp build/emulator-smoke/fixture-result.json build/emulator-smoke/profile-return.json
+echo "PROFILE_OK: original character and auto-salvage settings unchanged"
+
 # Exercise Android's real package-upgrade path, without uninstalling, and
 # prove the actual fixture save stays byte-for-byte unchanged.
 version_before=$(adb shell dumpsys package "$package" | tr -d '\r' | awk '/versionCode=/ && !found {for (i=1;i<=NF;i++) if ($i ~ /^versionCode=/) {split($i,a,"="); print a[2]; found=1}}')
@@ -226,5 +273,5 @@ adb shell am start -W -n "$component"
 wait_for_marker "GRAVENWAKE_DUNGEON 2 1" 60
 wait_for_marker GRAVENWAKE_READY 30
 echo "UPGRADE_OK: versionCode $version_before -> $version_after, existing save byte-for-byte identical, relaunched on saved depth"
-echo "SMOKE_OK: installed, rendered, combat, movement, gear, stats, skill links, talents, dungeon, range inspection, Refine, lock, bulk salvage and in-place version upgrade observed"
+echo "SMOKE_OK: installed, rendered, combat, movement, gear, stats, skill links, talents, dungeon, range inspection, comparison, Refine, lock, bulk/auto salvage, independent profiles and in-place version upgrade observed"
 rm -f build/emulator-smoke/live-log.txt

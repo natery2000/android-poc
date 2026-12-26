@@ -17,4 +17,14 @@ func _initialize()->void:
 	state.pickup(ITEMS.roll(rng,15,3,"sages_lantern"))
 	state.pickup(ITEMS.roll(rng,15,1,"bulwark"))
 	state.toggle_item_lock(0)
-	quit(0 if state.save_to("res://build/smoke-save.json") else 1)
+	# Use a schema-4 fixture to exercise migration on actual Android.
+	var fixture:Dictionary=state.to_dict()
+	fixture.version=4
+	fixture.erase("auto_salvage")
+	var file:=FileAccess.open("res://build/smoke-save.json",FileAccess.WRITE)
+	if file==null:
+		quit(1)
+		return
+	file.store_string(JSON.stringify(fixture,"",true,true))
+	file.close()
+	quit(0)

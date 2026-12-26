@@ -48,6 +48,10 @@ jobs:
           timeout 120s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot --resolution 1280x720 --script tests/render_preview.gd -- --test
           test -s build/preview.png
           test -s build/preview-item.png
+          test -s build/preview-compare.png
+          test -s build/preview-auto.png
+          test -s build/preview-talent-branch.png
+          test -s build/preview-menu.png
           test -s build/preview-stats.png
           test -s build/preview-skills.png
           test -s build/preview-talents.png
@@ -63,6 +67,10 @@ jobs:
           path: |
             build/preview.png
             build/preview-item.png
+            build/preview-compare.png
+            build/preview-auto.png
+            build/preview-talent-branch.png
+            build/preview-menu.png
             build/preview-stats.png
             build/preview-skills.png
             build/preview-talents.png

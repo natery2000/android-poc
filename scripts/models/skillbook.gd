@@ -5,7 +5,7 @@ const ACTIVE:=[
 	{"id":"arc","level":1,"short":"ARC","desc":"Cleave nearby enemies."},
 	{"id":"lance","level":1,"short":"LANCE","desc":"Spear of fire, projectile."},
 	{"id":"rime","level":1,"short":"RIME","desc":"Frost pulse, chills enemies."},
-	{"id":"storm","level":1,"short":"STORM","desc":"Jumps between nearby foes."},
+	{"id":"storm","level":1,"short":"STORM","desc":"Short-range arcs; weaker each hop."},
 	{"id":"barbs","level":2,"short":"BRIAR","desc":"Physical and frost projectile."},
 	{"id":"gloam","level":3,"short":"GLOAM","desc":"Void spell projectile."},
 	{"id":"maul","level":4,"short":"HAMMER","desc":"Wide crushing attack."},
@@ -24,6 +24,8 @@ const SUPPORTS:=[
 	{"id":"affliction","name":"Affliction","level":2,"desc":"+30% ailment chance","ailment":0.3},
 	{"id":"severity","name":"Severity","level":4,"desc":"+8% crit chance","crit":0.08,"cost":1.10},
 	{"id":"focus","name":"Concentration","level":3,"desc":"40% more, -35% area","requires":["area"],"area":-0.35,"more":0.4,"cost":1.15},
+	{"id":"conduction","name":"Conduction","level":3,"desc":"22% vs 35% falloff; -10% hit","requires":["chain"],"hop_factor":0.13,"more":-0.10,"cost":1.1},
+	{"id":"grounding","name":"Grounding","level":4,"desc":"+40% first hit, -1 chain","requires":["chain"],"first_factor":1.4,"chain":-1,"cost":1.1},
 ]
 static func active_def(id:String)->Dictionary:
 	for def in ACTIVE:
@@ -40,7 +42,7 @@ static func learned(id:String,level:int)->bool:
 	return not def.is_empty() and level>=int(def.level)
 
 static func rank_needed(rank:int)->int:
-	return 14+rank*8
+	return 28+rank*16
 
 static func socket_count(rank:int,level:int)->int:
 	return 1+int(rank>=3 or level>=6)+int(rank>=6 or level>=12)
