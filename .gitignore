@@ -6,3 +6,9 @@ build/
 *.jks
 export_credentials.cfg
 .godot/editor/
+
+# Owner-controlled signing material never belongs in Git.
+*.keystore
+*.p12
+*.jks
+*signing-bundle*.json

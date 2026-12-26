@@ -49,7 +49,11 @@ jobs:
           test -s build/preview-stats.png
           test -s build/preview-skills.png
           test -s build/preview-talents.png
+          test -s build/preview-salvage.png
+          test -s build/preview-dungeon.png
+          test -s build/preview-descent.png
           python3 tests/check_scene_image.py build/preview.png
+          python3 tests/check_scene_image.py build/preview-dungeon.png
       - name: Upload preview
         uses: actions/upload-artifact@v4
         with:
@@ -60,6 +64,9 @@ jobs:
             build/preview-stats.png
             build/preview-skills.png
             build/preview-talents.png
+            build/preview-salvage.png
+            build/preview-dungeon.png
+            build/preview-descent.png
           if-no-files-found: error
           retention-days: 7
 
@@ -93,7 +100,9 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools build-tools;36.1.0 platforms;android-36'
-      - name: Configure Godot and disposable debug signing
+      - name: Configure Godot and signing
+        env:
+          GRAVENWAKE_SIGNING_BUNDLE: ${{ secrets.GRAVENWAKE_SIGNING_BUNDLE }}
         run: |
           set -euo pipefail
           test -x "$ANDROID_HOME/build-tools/36.1.0/apksigner"
@@ -104,12 +113,18 @@ jobs:
           export/android/java_sdk_path = "$JAVA_HOME"
           export/android/android_sdk_path = "$ANDROID_HOME"
           SETTINGS
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+          # The secret is an owner-controlled JSON signing bundle. Never print it,
+          # commit it, cache it, or include it in artifacts.
+          if [ -n "$GRAVENWAKE_SIGNING_BUNDLE" ]; then
+            python3 tests/prepare_signing.py
+            echo "Persistent signing configured"
+          else
             keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" -noprompt
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+            echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "::warning::Prototype build uses disposable signing; upgrades require persistent signing secret."
           fi
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
       - name: Export APK and verify signing
         run: |
           set -euo pipefail
@@ -117,7 +132,7 @@ jobs:
           godot --headless --editor --import --quit
           godot --headless --export-debug Android build/gravenwake.apk
           test -s build/gravenwake.apk
-          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose build/gravenwake.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose --print-certs build/gravenwake.apk
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging build/gravenwake.apk | grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:)'
           sha256sum build/gravenwake.apk > build/gravenwake.apk.sha256
       - name: Upload Android APK
@@ -134,15 +149,23 @@ jobs:
           set -euo pipefail
           godot --headless --export-debug "Android Emulator" build/gravenwake-emulator.apk
           test -s build/gravenwake-emulator.apk
+          godot --headless --script tests/create_smoke_fixture.gd -- --test
+          test -s build/smoke-save.json
           "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose build/gravenwake-emulator.apk
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging build/gravenwake-emulator.apk | grep "native-code: 'x86_64'"
       - name: Upload emulator test build
         uses: actions/upload-artifact@v4
         with:
           name: gravenwake-emulator
-          path: build/gravenwake-emulator.apk
+          path: |
+            build/gravenwake-emulator.apk
+            build/smoke-save.json
           if-no-files-found: error
           retention-days: 1
+
+      - name: Remove private signing material
+        if: always()
+        run: rm -f "$HOME/.android/gravenwake-signing.p12"
 
   emulator-smoke:
     needs: android

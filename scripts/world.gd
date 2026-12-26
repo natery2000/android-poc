@@ -1,5 +1,6 @@
 extends Node3D
 const GEO = preload("res://scripts/geometry.gd")
+const DUNGEONS=preload("res://scripts/models/dungeons.gd")
 const STONE=preload("res://art/weathered-stone.png")
 const EARTH=preload("res://art/packed-earth.png")
 const START := Vector3(0, 0.15, 13.0)
@@ -11,8 +12,33 @@ var gate_label: Label3D
 var gate_material: StandardMaterial3D
 var spawn_plan: Array[Dictionary] = []
 var mats := {}
+var layout:Dictionary={}
+var tiles:Dictionary={}
+var navigation:AStarGrid2D
+var start_pos:=START
+var gate_pos:=GATE
+var zone_name:="The Broken Court"
+var risk:Dictionary=DUNGEONS.route_def(0)
+var required_kills:=18
 
-func build(seed_value: int, depth: int) -> void:
+func line_open(a:Vector3,b:Vector3)->bool:
+	return DUNGEONS.line_open(tiles,a,b)
+
+func path_heading(a:Vector3,b:Vector3)->Vector3:
+	if line_open(a,b): return Vector3(b.x-a.x,0,b.z-a.z).normalized()
+	if navigation==null: return Vector3.ZERO
+	var from:=DUNGEONS.tile_at(a)
+	var to:=DUNGEONS.tile_at(b)
+	if not tiles.has(from) or not tiles.has(to): return Vector3.ZERO
+	var path:=navigation.get_id_path(from,to)
+	if path.size()<2: return Vector3.ZERO
+	var waypoint:=DUNGEONS.world_pos(path[1])
+	return Vector3(waypoint.x-a.x,0,waypoint.z-a.z).normalized()
+
+func build(seed_value: int, depth: int, route:int=0, expedition:int=0) -> void:
+	if depth>1 or expedition>0:
+		_build_dungeon(seed_value,depth,route,expedition)
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value + depth * 3907
 	mats = {
@@ -64,6 +90,8 @@ func build(seed_value: int, depth: int) -> void:
 			spawn_plan.append({"pos":bases[i]+offset,"kind":"caster" if (i+j)%4 == 0 else "stalker"})
 	# Zone guardian.
 	spawn_plan.append({"pos":Vector3(0,0.08,-13),"kind":"guardian"})
+	required_kills=spawn_plan.size()
+	GEO.batch_visuals(self)
 
 func _build_paving(rng:RandomNumberGenerator)->void:
 	var mesh:=MultiMesh.new()
@@ -159,7 +187,7 @@ func _add_set_dressing(rng:RandomNumberGenerator)->void:
 
 func _build_gate() -> void:
 	gate = Node3D.new()
-	gate.position = GATE
+	gate.position = gate_pos
 	add_child(gate)
 	GEO.cylinder(gate,2.05,0.14,mats.dark,Vector3.ZERO,12)
 	gate_material=GEO.material(Color("#745547"),0.25)
@@ -192,3 +220,116 @@ func unlock_gate() -> void:
 	gate_material.emission_energy_multiplier=0.85
 	gate_label.text="DESCEND"
 	gate_label.modulate=Color("#aaffdf")
+
+# Dungeon geometry is built from the same cells used by the graph. A single
+# static collider owns merged boundary runs; surfaces are batched by material.
+func _build_dungeon(seed_value:int,depth:int,route:int,expedition:int)->void:
+	layout=DUNGEONS.generate(seed_value,depth,expedition,route)
+	tiles=layout.tiles
+	navigation=DUNGEONS.navigation(tiles)
+	start_pos=layout.start
+	gate_pos=layout.gate
+	zone_name=layout.biome.name
+	risk=layout.risk
+	spawn_plan.assign(layout.spawn)
+	required_kills=layout.required
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=DUNGEONS.seed_for(seed_value,depth,expedition)+119
+	var stone:Color=Color(layout.biome.stone)
+	var floor:Color=Color(layout.biome.floor)
+	var accent:Color=Color(layout.biome.accent)
+	mats={
+		"earth":GEO.textured(floor,STONE,1),
+		"stone":GEO.textured(stone,STONE,1),
+		"dark":GEO.textured(stone.darkened(0.35),STONE,1),
+		"edge":GEO.textured(stone.lightened(0.18),STONE,1),
+		"bronze":GEO.material(Color("#756047"),0,0.35),
+		"iron":GEO.material(Color("#393631"),0,0.4),
+		"wood":GEO.textured(Color("#514033"),EARTH,1),
+		"banner":GEO.material(accent.darkened(0.35)),
+		"flame":GEO.material(Color("#ee7437"),1.0),
+		"amber":GEO.material(Color("#edb766"),1.0),
+		"teal":GEO.material(accent,0.55),
+	}
+	# The base slab is physics-only outside the mapped floor so the void is visible.
+	var collision:=StaticBody3D.new()
+	add_child(collision)
+	_collider(collision,Vector3(44,0.5,44),Vector3(0,-0.26,0))
+	var floor_shape:=BoxMesh.new()
+	floor_shape.size=Vector3(1.98,0.12,1.98)
+	var paving:=MultiMesh.new()
+	paving.transform_format=MultiMesh.TRANSFORM_3D
+	paving.use_colors=true
+	paving.mesh=floor_shape
+	paving.instance_count=tiles.size()
+	var idx:=0
+	for tile in tiles:
+		var pos:=DUNGEONS.world_pos(tile)
+		pos.y=-0.065
+		paving.set_instance_transform(idx,Transform3D(Basis.IDENTITY,pos))
+		var tone:=rng.randf_range(0.72,1.1)
+		paving.set_instance_color(idx,Color(tone,tone,tone))
+		idx+=1
+	var surface:=MultiMeshInstance3D.new()
+	surface.multimesh=paving
+	var floor_mat:StandardMaterial3D=mats.earth
+	floor_mat.vertex_color_use_as_albedo=true
+	surface.material_override=floor_mat
+	surface.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(surface)
+	# Boundaries are merged along each grid line. Walls never overlap entrances.
+	for axis in 2:
+		for side in [-1,1]:
+			for line in range(-9,10):
+				var start:=-100
+				for along in range(-9,11):
+					var tile:=Vector2i(along,line) if axis==0 else Vector2i(line,along)
+					var step:=Vector2i(0,side) if axis==0 else Vector2i(side,0)
+					var edge:bool=along<=9 and tiles.has(tile) and not tiles.has(tile+step)
+					if edge and start==-100: start=along
+					if not edge and start!=-100:
+						var length:=float(along-start)*DUNGEONS.TILE
+						var center_line:float=(float(start+along-1)*0.5)*DUNGEONS.TILE
+						var crossing:=float(line)*DUNGEONS.TILE+float(side)*1.17
+						var pos:=Vector3(center_line,0.72,crossing) if axis==0 else Vector3(crossing,0.72,center_line)
+						var size:=Vector3(length+0.24,1.44,0.50) if axis==0 else Vector3(0.50,1.44,length+0.24)
+						GEO.box(self,size,mats.stone,pos)
+						var cap:=Vector3(size.x+0.08,0.15,size.z+0.10)
+						GEO.box(self,cap,mats.edge,pos+Vector3(0,0.77,0))
+						_collider(collision,Vector3(size.x,2.3,size.z),Vector3(pos.x,1.15,pos.z))
+						start=-100
+	# Room-specific silhouettes, all props clear of enemy spawn and corridor paths.
+	for room in layout.rooms:
+		var center:=DUNGEONS.world_pos(DUNGEONS.center(room))
+		for offset in [Vector3(-3.6,0,-3.6),Vector3(3.6,0,3.6)]:
+			var at:Vector3=center+offset
+			at.y=0
+			match layout.biome.id:
+				"ossuary":
+					GEO.box(self,Vector3(0.86,0.45,1.30),mats.dark,at+Vector3(0,0.22,0))
+					GEO.box(self,Vector3(0.95,0.17,1.40),mats.edge,at+Vector3(0,0.53,0))
+					GEO.box(self,Vector3(0.09,0.04,0.65),mats.teal,at+Vector3(0,0.64,0))
+				"cloister":
+					_pillar(at,rng.randf_range(1.6,2.3))
+					GEO.cloth_panel(self,mats.banner,at+Vector3(0,1.43,0.58),0.76,1.28,0.18)
+				"forge":
+					GEO.cylinder(self,0.48,0.24,mats.iron,at+Vector3(0,0.12,0),8)
+					GEO.cylinder(self,0.35,0.59,mats.dark,at+Vector3(0,0.42,0),8)
+					GEO.cylinder(self,0.32,0.18,mats.flame,at+Vector3(0,0.80,0),8)
+		# Four lights maximum (other rooms use emissive markers).
+		var marker:=center+Vector3(3.6,0,-3.6)
+		marker.y=0
+		if room==DUNGEONS.START_ROOM or room==layout.boss_room: _torch(marker)
+		else:
+			GEO.cylinder(self,0.19,0.9,mats.iron,marker+Vector3(0,0.45,0),6)
+			GEO.cylinder(self,0.19,0.34,mats.flame,marker+Vector3(0,1.06,0),5,0.0)
+	_build_gate()
+	GEO.batch_visuals(self)
+
+func _collider(body:StaticBody3D,extent:Vector3,pos:Vector3)->void:
+	var shape:=BoxShape3D.new()
+	shape.size=extent
+	var coll:=CollisionShape3D.new()
+	coll.shape=shape
+	coll.position=pos
+	body.add_child(coll)

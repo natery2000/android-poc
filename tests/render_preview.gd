@@ -21,11 +21,20 @@ func _render() -> void:
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=61071
 	scene.state.pickup(ITEMS.roll(rng,13,3,"void_blade"))
+	for i in 3: scene.state.pickup(ITEMS.roll(rng,5,0))
+	scene.state.pickup(ITEMS.roll(rng,8,1))
+	scene.state.toggle_item_lock(1)
 	scene.hud.modal="bag"
 	scene.hud.selection=0
 	if not await _capture("res://build/preview-item.png"):
 		quit(1)
 		return
+	scene.hud.modal="bulk"
+	scene.hud.bulk_rarity=0
+	if not await _capture("res://build/preview-salvage.png"):
+		quit(1)
+		return
+	scene.hud.modal="bag"
 	scene.hud.selection=-1
 	scene.hud.stat_view=true
 	if not await _capture("res://build/preview-stats.png"):
@@ -45,5 +54,17 @@ func _render() -> void:
 	if not await _capture("res://build/preview-talents.png"):
 		quit(1)
 		return
-	print("Game, item inspector, character stats, skill links and talent graph captured")
+	scene.state.depth=2
+	scene.state.expedition=1
+	scene.state.route=1
+	scene._build_zone()
+	if not await _capture("res://build/preview-dungeon.png"):
+		quit(1)
+		return
+	scene.hud.modal="descent"
+	scene.hud.route_selection=1
+	if not await _capture("res://build/preview-descent.png"):
+		quit(1)
+		return
+	print("Game, item rolls, bulk salvage, stats, skills, talents, dungeon and descent captured")
 	quit(0)

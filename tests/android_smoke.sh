@@ -138,5 +138,78 @@ if grep -E 'SCRIPT ERROR:|FATAL EXCEPTION' build/emulator-smoke/live-log.txt; th
   echo "Android UI error" >&2
   exit 1
 fi
-echo "SMOKE_OK: installed, rendered, combat, movement, gear, stats, skill support linking and talent allocation observed"
+# Second launch: seed only this disposable emulator with an explicit
+# test fixture. No test cheats or seed override are built into the game APK.
+adb shell am force-stop "$package"
+save_path=$(adb shell run-as "$package" find files -name gravenwake-v1.json | tr -d '\r' | head -n 1)
+if [[ ! "$save_path" =~ ^files/[a-zA-Z0-9_./-]+$ ]]; then
+  echo "Unable to locate the test app's private save" >&2
+  exit 1
+fi
+adb shell "run-as $package sh -c 'cat > $save_path'" < build/smoke-save.json
+adb logcat -c
+adb shell am start -W -n "$component"
+wait_for_marker "GRAVENWAKE_DUNGEON 2 1" 60
+wait_for_marker GRAVENWAKE_READY 30
+dungeon_rendered=false
+for ((i=0; i<45; i++)); do
+  adb exec-out screencap -p > build/emulator-smoke/dungeon.png
+  if python3 tests/check_scene_image.py build/emulator-smoke/dungeon.png > build/emulator-smoke/dungeon-check.txt 2>&1; then
+    cat build/emulator-smoke/dungeon-check.txt
+    dungeon_rendered=true
+    break
+  fi
+  sleep 1
+done
+[[ "$dungeon_rendered" == true ]]
+# Coordinates from the same landscape scaling, preserving the first launch's
+# device dimensions. Inspect a Mythic, refine, lock one Common, salvage the
+# other unlocked Common, then verify the actual persisted inventory.
+read -r ix iy rx ry px py qx qy bx by ux uy < <(python3 - <<'PY2'
+import struct
+with open("build/emulator-smoke/dungeon.png","rb") as f:
+    w,h=struct.unpack(">II",f.read(24)[16:24])
+s=min(w/1280,h/720)
+left=(w-1280*s)/2; top=(h-720*s)/2
+points=[(250,325),(885,538),(250,221),(1010,136),(168,636),(775,536)]
+print(*(int(round(v)) for x,y in points for v in (left+x*s,top+y*s)))
+PY2
+)
+adb shell input tap "$gx" "$gy"
+wait_for_marker GRAVENWAKE_BAG 15
+sleep 2
+adb shell input tap "$ix" "$iy"
+sleep 2
+adb exec-out screencap -p > build/emulator-smoke/roll-ranges.png
+adb shell input tap "$rx" "$ry"
+wait_for_marker GRAVENWAKE_REFINE 15
+adb shell input tap "$px" "$py"
+sleep 2
+adb shell input tap "$qx" "$qy"
+wait_for_marker "GRAVENWAKE_LOCK 1" 15
+adb shell input tap "$bx" "$by"
+sleep 2
+adb exec-out screencap -p > build/emulator-smoke/bulk-confirm.png
+adb shell input tap "$ux" "$uy"
+wait_for_marker "GRAVENWAKE_BULK 0 1" 15
+adb exec-out run-as "$package" cat "$save_path" > build/emulator-smoke/fixture-result.json
+python3 - <<'PY2'
+import json
+before=json.load(open("build/smoke-save.json"))
+after=json.load(open("build/emulator-smoke/fixture-result.json"))
+ids=[item["id"] for item in after["inventory"]]
+assert ids == [item["id"] for i,item in enumerate(before["inventory"]) if i!=2], "Bulk salvage changed unrelated items"
+assert set(after["locked_items"])=={before["inventory"][0]["id"],before["inventory"][1]["id"]}
+assert after["dust"]==before["dust"]+1 and after["shards"]==before["shards"]-1
+assert after["equipment"]==before["equipment"]
+old=before["inventory"][3]["affixes"]; new=after["inventory"][2]["affixes"]
+assert [(a["id"],a["tier"]) for a in old]==[(a["id"],a["tier"]) for a in new]
+print("FIXTURE_OK: exact-rarity salvage, locks, currency, and tier-preserving Refine persisted")
+PY2
+adb logcat -d -v brief > build/emulator-smoke/live-log.txt
+if grep -E 'SCRIPT ERROR:|FATAL EXCEPTION|SceneShaderGLES3: Program linking failed' build/emulator-smoke/live-log.txt; then
+  echo "Android dungeon runtime error" >&2
+  exit 1
+fi
+echo "SMOKE_OK: installed, rendered, combat, movement, gear, stats, skill links, talents, dungeon, range inspection, Refine, lock and bulk salvage observed"
 rm -f build/emulator-smoke/live-log.txt

@@ -95,3 +95,27 @@ static func cloth_panel(parent:Node3D,mat:StandardMaterial3D,pos:Vector3,width:f
 	var two_sided:=mat.duplicate() as StandardMaterial3D
 	two_sided.cull_mode=BaseMaterial3D.CULL_DISABLED
 	return instance(parent,surface.commit(),two_sided,pos)
+
+# Bake stationary child meshes into material groups. Keep animated subtrees,
+# collision-containing meshes and non-mesh nodes untouched.
+static func batch_visuals(parent:Node3D)->void:
+	var groups:Dictionary={}
+	for child in parent.get_children():
+		if not child is MeshInstance3D or child.get_child_count()!=0 or child.mesh==null: continue
+		if child.material_override==null or child.mesh.get_surface_count()!=1: continue
+		var key:=str(child.material_override.get_instance_id())+":"+str(child.cast_shadow)
+		if not groups.has(key): groups[key]=[]
+		groups[key].append(child)
+	for group in groups.values():
+		if group.size()<2: continue
+		var surface:=SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var mat:Material=group[0].material_override
+		var shadow:int=group[0].cast_shadow
+		for part in group:
+			surface.append_from(part.mesh,0,part.transform)
+		var merged:=instance(parent,surface.commit(),mat,Vector3.ZERO)
+		merged.cast_shadow=shadow
+		for part in group:
+			parent.remove_child(part)
+			part.queue_free()

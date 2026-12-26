@@ -7,6 +7,7 @@ const STATS=preload("res://scripts/models/stats.gd")
 const CONDITIONS=preload("res://scripts/models/conditions.gd")
 const WORLD=preload("res://scripts/world.gd")
 const BOOK=preload("res://scripts/models/skillbook.gd")
+const DUNGEONS=preload("res://scripts/models/dungeons.gd")
 var checks:=0
 var failures:=0
 
@@ -142,11 +143,81 @@ func _run()->void:
 	var migrated=CHARACTER.new()
 	check(migrated.restore(old_save),"v1 legacy save migrates")
 	check(migrated.equipment.weapon.id=="old-weapon" and near(migrated.equipment.weapon.stats.power,19.1),"legacy roll preserved")
-	check(migrated.level==8 and migrated.depth==4 and migrated.dust==23 and migrated.allocated.size()==3 and migrated.to_dict().version==3,"legacy progression preserved")
+	check(migrated.level==8 and migrated.depth==4 and migrated.dust==23 and migrated.allocated.size()==3 and migrated.to_dict().version==4,"legacy progression preserved")
 	var bad:=c.to_dict().duplicate(true)
 	bad.inventory[0].stats.power=999
 	var old_dust:int=loaded.dust
 	check(not loaded.restore(bad) and loaded.dust==old_dust,"invalid save fails before state mutation")
+
+	# Bulk salvage is exact rarity, not an affix tier or cumulative threshold.
+	var pack=CHARACTER.new()
+	pack.initialize(31)
+	for rarity in [0,1,0,2,3,1]: check(pack.pickup(ITEMS.roll(a,16,rarity)),"bulk fixture")
+	var weapon_id:String=pack.equipment.weapon.id
+	var protected_id:String=pack.inventory[0].id
+	var retained_ids:Array=[pack.inventory[1].id,pack.inventory[3].id,pack.inventory[4].id,pack.inventory[5].id]
+	check(pack.toggle_item_lock(0) and not pack.salvage(0),"locked item protected from individual salvage")
+	check(pack.bulk_summary(0)=={"count":1,"dust":1,"shards":0,"sigils":0},"bulk exact count and currency preview")
+	check(pack.bulk_salvage(0).count==1 and pack.dust==1 and pack.inventory.size()==5,"bulk commit correct payout")
+	check(pack.equipment.weapon.id==weapon_id and pack.inventory[0].id==protected_id,"bulk preserves equipped and locked")
+	for item in pack.inventory:
+		check(item.id==protected_id or item.id in retained_ids,"bulk preserves all other rarities")
+	check(pack.bulk_salvage(-1).count==0 and pack.bulk_salvage(99).count==0,"invalid bulk rarity harmless")
+	check(pack.bulk_salvage(1)=={"count":2,"dust":6,"shards":2,"sigils":0},"fine salvage payout across pages")
+	pack.begin_expedition(2)
+	pack.begin_expedition(1,true)
+	var saved_route:Dictionary=pack.to_dict().duplicate(true)
+	var loaded_route=CHARACTER.new()
+	check(loaded_route.restore(saved_route) and loaded_route.route==1 and loaded_route.depth==2 and loaded_route.expedition==2 and loaded_route.is_locked(protected_id),"schema 4 persists route replay and lock")
+	saved_route.version=3
+	check(loaded_route.restore(saved_route) and loaded_route.route==0 and loaded_route.expedition==0 and loaded_route.locked_items.is_empty(),"schema 3 migration defaults new fields")
+	for def in ITEMS.AFFIXES:
+		for tier in range(1,6):
+			var span:=ITEMS.bounds(def,tier)
+			var affix:Dictionary={"id":def.id,"stat":def.stat,"tier":tier,"value":snappedf(span.x,0.001)}
+			var low:=ITEMS.roll_info(affix)
+			affix.value=snappedf(span.y,0.001)
+			var high:=ITEMS.roll_info(affix)
+			check(near(low.low,snappedf(span.x,0.001)) and near(high.high,snappedf(span.y,0.001)),"roll display uses authoritative bounds")
+			check(near(low.quality,1.0 if low.fixed else 0.0) and near(high.quality,1.0),"roll quality endpoints")
+	check(ITEMS.display_tier(5)==1 and ITEMS.display_tier(1)==5,"tier labels strongest first without changing saved grades")
+	check(ITEMS.roll_info({"id":"rank","stat":"skill_rank_bonus","tier":5,"value":2}).range=="1–2","Studied T1 precise range")
+	# Validate hundreds of seeded connected room/corridor graphs and their path
+	# grid, boss gates, spawn positions and route scaling.
+	var distinct:Dictionary={}
+	for seed_value in range(1,65):
+		for route in 3:
+			var depth:=2+seed_value%12
+			var map:=DUNGEONS.generate(seed_value,depth,seed_value%4,route)
+			check(map==DUNGEONS.generate(seed_value,depth,seed_value%4,route),"seeded dungeon deterministic")
+			check(map.rooms.size()>=7 and map.rooms.size()<=9 and map.edges.size()==map.rooms.size()-1 and map.boss_room!=DUNGEONS.START_ROOM,"branched finite room graph")
+			check(map.required==ceili(map.spawn.size()*0.75) and map.spawn.size()<=65,"clear requirement and enemy budget")
+			distinct[str(map.rooms)+str(map.edges)]=true
+			var start:=DUNGEONS.tile_at(map.start)
+			var gate:=DUNGEONS.tile_at(map.gate)
+			var grid:=DUNGEONS.navigation(map.tiles)
+			var grid_path:=grid.get_id_path(start,gate)
+			check(map.tiles.has(start) and map.tiles.has(gate) and not grid_path.is_empty(),"start and exit reachable")
+			var frontier:Array[Vector2i]=[start]
+			var seen:Dictionary={start:true}
+			while not frontier.is_empty():
+				var cell:Vector2i=frontier.pop_back()
+				for step in DUNGEONS.STEP:
+					var next:Vector2i=cell+step
+					if map.tiles.has(next) and not seen.has(next):
+						seen[next]=true
+						frontier.append(next)
+			check(seen.size()==map.tiles.size(),"all generated floor cells connected")
+			var elites:=0
+			var bosses:=0
+			for spawn in map.spawn:
+				check(seen.has(DUNGEONS.tile_at(spawn.pos)),"spawn on reachable walkable tile")
+				if spawn.elite: elites+=1
+				if spawn.kind=="guardian": bosses+=1
+			check(bosses==1 and elites>=1+int(map.risk.elites),"elite budget and one guardian")
+			check(DUNGEONS.line_open(map.tiles,map.start,map.start) and not DUNGEONS.line_open(map.tiles,map.start,Vector3(30,0,30)),"wall LOS blocks outside layout")
+	check(distinct.size()>8,"varied room graph")
+	check(DUNGEONS.route_def(0).loot<DUNGEONS.route_def(1).loot and DUNGEONS.route_def(1).loot<DUNGEONS.route_def(2).loot,"route reward scales with risk")
 
 	# Skill catalog, progression, links, cast plans and graph.
 	var build=CHARACTER.new()
@@ -360,6 +431,34 @@ func _run()->void:
 	check(scene.state.sigils>=1,"guardian pays crafting currency")
 	scene._advance()
 	check(scene.state.depth==old_depth+1 and not scene.gate_open,"new depth")
+	check(not scene.world.tiles.is_empty() and scene.world.zone_name!="The Broken Court" and scene.enemies.size()>18,"live procedural dungeon generated")
+	check(scene.hero.position.distance_to(scene.world.start_pos)<0.01,"dungeon entry uses generated spawn")
+	var boss_enemy
+	for e in scene.enemies:
+		if e.kind=="guardian": boss_enemy=e
+	check(boss_enemy!=null and boss_enemy.boss_style!="","distinct guardian")
+	if boss_enemy!=null:
+		boss_enemy._prepare_attack(scene.hero.position,Vector3.FORWARD)
+		var first_radius:float=boss_enemy.strike_radius
+		boss_enemy.hp=boss_enemy.max_hp*0.4
+		boss_enemy._prepare_attack(scene.hero.position,Vector3.FORWARD)
+		check(boss_enemy.strike_radius!=first_radius and boss_enemy.strike_damage>boss_enemy.attack_damage,"guardian alternate and enraged attacks")
+	# Guardian alone is insufficient, and only the required quota + guardian
+	# opens the gate. Surviving monsters remain in the world.
+	scene._kill(boss_enemy)
+	check(scene.boss_defeated and not scene.gate_open,"boss alone does not open descent")
+	while scene.kills<scene.world.required_kills:
+		scene._kill(scene.enemies[0])
+	check(scene.gate_open and not scene.enemies.is_empty(),"75 percent quota and guardian opens gate without full clear")
+	scene.hero.position=scene.world.gate_pos
+	scene._physics_process(0.016)
+	check(scene.hud.modal=="descent","live gate opens route selection")
+	scene._choose_route(2,true)
+	await process_frame
+	await process_frame
+	check(scene.state.depth==old_depth+1 and scene.state.route==2 and scene.state.expedition==2 and not scene.gate_open,"replay regenerates with selected risk")
+	check(scene.world.risk.health==DUNGEONS.ROUTES[2].health,"live route modifier applied")
+
 	scene._apply_player_damage(99999)
 	check(scene.hp==0 and scene.hud.modal=="death","death recovery")
 	scene._restart()

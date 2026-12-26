@@ -2,6 +2,17 @@
 
 An offline isometric loot-driven ARPG in Godot 4.8, with original world, terminology, assets and mechanics. The Signal Foundry prototype is preserved in `archive/signal-foundry-poc`.
 
+## Milestone 0.4 — The Descent
+
+- The Broken Court is the introductory encounter. Subsequent runs generate 7–9 connected rooms with branching corridors, collision walls, navigation and wall-aware combat. Three distinct area styles: Sunken Ossuary, Hollow Cloister and Ashen Bastion.
+- Three enemy archetypes (warden, marksman, brute), stronger Vowed elites, three guardian variants with alternating telegraphs and an enraged half-health phase. Clear 75% of dungeon enemies and defeat the guardian to unlock the gate; the intro still requires a full clear.
+- At the open gate, choose Charted, Forsaken or Accursed difficulty for the next depth, or replay the current depth with a fresh seed. Risk scales enemy life/damage/speed, pack density, elite count, expected loot, XP and item level. The map reveals explored rooms. Death resets the encounter at the same seed, route and depth.
+- Bulk salvage buttons for exact rarities (Common, Fine, Rare, Mythic), across all pages. Confirm the count and payout; equipped or locked gear cannot be salvaged. Lock/unlock a pack item in its inspector.
+- Refine shows each explicit roll's exact allowed range and quality bar; fixed values are marked FIXED. Refine never changes a modifier grade, and is disabled if all explicit rolls are fixed. **Displayed T1 is strongest, T5 weakest.** Old saves retain their actual grade and values; only the display numbering is reversed.
+- Skill UI differentiates mastery (1–10) from effective rank and character level. Sources of +rank: Archivist (+1), Sage's Lantern implicit (+1), Studied prefix on weapon/offhand/head (item level 7+, +1; displayed T1 at item level 13+ rolls +1–2). Effective rank cap remains 15.
+- Save schema 4 adds route, expedition seed counter and protected item IDs. Schemas 1–3 migrate without changing items, mastery or passive choices.
+- Batched stationary geometry and character visual material groups reduce individual draw calls; idle enemies avoid unnecessary separation work. Real-device frame rate remains user/device dependent.
+
 ## Milestone 0.3 — The Grimoire and the Broken Court
 
 The next build-diversity milestone preserves 0.1/0.2 progression and replaces the fixed combat loadout with four assignable combat actions plus two fixed utility actions.
@@ -27,14 +38,14 @@ The next build-diversity milestone preserves 0.1/0.2 progression and replaces th
 ### Equipment and crafting
 
 - 23 item bases, 8 slots (weapon, offhand, head, armor, hands, feet, charm, ring), 44 explicit affix definitions, built-in implicits, 36 inventory slots.
-- Affixes have weighted eligibility by slot, minimum item level, modifier group, prefix/suffix, and five progressively stronger weighted tiers unlocked at item levels 1/4/7/10/13. Mod groups are mutually exclusive. Common has no affixes, Fine has 1 prefix and 1 suffix maximum, Rare/Mythic have 3 of each maximum; higher rarities normally generate more mods. Item level scales with depth and character level.
+- Affixes have weighted eligibility by slot, minimum item level, modifier group, prefix/suffix, and five progressively stronger weighted tiers (displayed T5/T4/T3/T2/T1) unlocked at item levels 1/4/7/10/13. Mod groups are mutually exclusive. Common has no affixes, Fine has 1 prefix and 1 suffix maximum, Rare/Mythic have 3 of each maximum; higher rarities normally generate more mods. Item level scales with depth and character level.
 - Three currencies: dust from kills/salvage, shards from fine+ salvage and kills, sigils from rare+ salvage and guardians.
 - **Temper** (5 dust) rerolls all explicit modifiers at the same rarity.
 - **Inscribe** (3 dust) adds one eligible modifier if there's room.
 - **Refine** (1 shard) rerolls numeric values on existing tiers without changing mod identities.
 - **Ascend** (1 sigil) raises rarity and adds eligible mods, retaining existing mods.
 - All crafts preserve item identity/base/level/implicit and are transactional: invalid actions cannot spend currency. Inspect base values, implicits, explicit mod sides/tiers, equipment and stats; equip or remove non-weapon gear.
-- Save schema 3 migrates schemas 1 and 2 item identities, existing roll values, character level, XP, talents and inventory. The same local save path is used, mastery and skill links are saved, full precision is serialized and derived item values validated. Death or relaunch resets the current encounter, not character progress.
+- Save schema 4 migrates schemas 1, 2 and 3 item identities, existing roll values, character level, XP, talents and inventory. The same local save path is used, mastery and skill links are saved, full precision is serialized and derived item values validated. Death or relaunch resets the current encounter, not character progress.
 
 ### Controls
 
@@ -60,7 +71,8 @@ Attacks aim toward eligible enemies; loot auto-collects within pickup radius.
 | `scripts/models/skillbook.gd` | Active skills, unlock levels, mastery, support eligibility |
 | `scripts/models/combat.gd` | Tagged skill packets, accuracy, crit, block, mitigation and estimates |
 | `scripts/models/conditions.gd` | Pure condition application/ticking/expiry |
-| `scripts/world.gd` | Seeded encounter layout and procedural geometry |
+| `scripts/models/dungeons.gd` | Deterministic room graphs, routes, occupancy, path grid and risk modifiers |
+| `scripts/world.gd` | Procedural geometry, collision, path steering and encounter layout |
 | `scripts/hero.gd`, `scripts/enemy.gd` | Movement, AI, defense profiles and visual telegraphs |
 | `scripts/game.gd` | Runtime orchestration, hit events, kills, loot, ward and progression |
 | `scripts/hud.gd` | HUD, touch input, item inspector and character sheet |
@@ -73,13 +85,22 @@ godot --headless --script tests/run_tests.gd -- --test
 godot --path .
 ```
 
-GitHub Actions produce a signed ARM64 debug APK, x86_64 emulator APK, and desktop previews (including seeded illustrative item, skill links and graph examples). The Android smoke job installs and launches on API 29, validates rendered pixels, exercises touch combat/movement/new skill and opens gear/stats, links a support and allocates a talent. Download artifacts from a successful run. Debug signing is disposable; if Android reports incompatible signing, **do not uninstall without accepting loss of local saves**. Stable owner-controlled signing is still needed before ongoing distribution.
+GitHub Actions produce a signed ARM64 debug APK, x86_64 emulator APK, and desktop previews (including seeded illustrative item, skill links and graph examples). The Android smoke job installs and launches on API 29, validates rendered pixels, exercises touch combat/movement/new skill and opens gear/stats, links a support and allocates a talent. A second fixture launch tests a dungeon, Refine, locking and exact-rarity salvage, verifying the actual resulting saved inventory. Download artifacts from a successful run. ### Persistent prototype signing
+
+The APK identity is unchanged. Android requires the same signing certificate for upgrades. Previous builds used unrelated disposable keys. To make future updates work in-place, generate a key **once** outside the repo:
+
+```bash
+python3 tools/create_signing_bundle.py ~/gravenwake-signing-bundle.json
+gh secret set GRAVENWAKE_SIGNING_BUNDLE --repo natery2000/android-poc < ~/gravenwake-signing-bundle.json
+```
+
+Or paste the JSON privately into the repository's Actions secret with that name. Keep an offline backup of the bundle; never commit it. CI uses it as the debug export keystore when present, otherwise explicitly warns that signing remains disposable. This is prototype signing, not Google Play production signing. The initial change of certificate cannot update an already installed old build; back up its save first. For debuggable builds with ADB, use `adb shell run-as com.natery2000.gravenwake find files -name gravenwake-v1.json` to locate the save and `adb exec-out run-as com.natery2000.gravenwake cat <path> > gravenwake-save.json` before uninstalling. Restore the JSON to the same private path using run-as after the new installation. If no backup, uninstalling erases local progress.
 
 ## Next milestones
 
-1. **World and endgame** — distinct dungeon and biome generators, zone traversal, enemy families with stronger behavior, additional bosses, area modifiers and reward tables.
+1. **Endgame depth** — richer zone modifier pools, more encounter types, boss rewards and persistent expedition economy.
 2. **Build content and balancing** — more skills, supports and gear with independent mechanics, build testing and item economy.
 3. **Presentation** — original animated meshes, higher-fidelity environments, VFX, audio, accessibility and real-device performance.
-4. **Distribution** — stable owner-controlled signing and save backup/import.
+4. **Distribution** — configure the owner-controlled signing secret, add in-app save export/import and release QA.
 
 No multiplayer, trading, campaign, audio or real mobile hardware benchmark yet. Balance and graphics remain provisional. Linked modifiers and rank choices are deliberately free to reconfigure within learned/cap constraints for testing; final acquisition economics and progression tuning remain open.

@@ -105,6 +105,11 @@ static func rarity_for(rng:RandomNumberGenerator,depth:int)->int:
 static func max_tier(level:int)->int:
 	return mini(5,1+floori(float(maxi(1,level)-1)/3.0))
 
+# Internal ascending grades remain stable for all existing serialized items.
+# Player-facing tiers use the customary strongest-first convention: T1 best.
+static func display_tier(grade:int)->int:
+	return 6-clampi(grade,1,5)
+
 static func bounds(def:Dictionary,tier:int)->Vector2:
 	var scale:=1.0+0.16*(tier-1)
 	if def.stat in ["pierce_count","chain_count","skill_rank_bonus"]: return Vector2(1.0,2.0 if tier==5 else 1.0)
@@ -194,7 +199,11 @@ static func craft_possible(item:Dictionary,action:String)->bool:
 	match action:
 		"temper": return int(item.rarity)>0
 		"inscribe": return not eligible(item).is_empty()
-		"refine": return not item.affixes.is_empty()
+		"refine":
+			for affix in item.affixes:
+				var range_value:=bounds(affix_by_id(affix.id),int(affix.tier))
+				if range_value.y>range_value.x: return true
+			return false
 		"ascend": return int(item.rarity)<3
 	return false
 
@@ -222,6 +231,21 @@ static func craft(item:Dictionary,action:String,rng:RandomNumberGenerator)->Dict
 
 static func format_stat(key:String,value:float)->String:
 	return STATS.label(key,value)
+
+# The display and Refine share the same authoritative tier bounds. Display
+# precision matches the actual 0.001 roll granularity, not rounded stat totals.
+static func roll_number(stat:String,value:float)->String:
+	if stat in STATS.RATIOS: return "%.1f%%" % (value*100.0)
+	var label:="%.3f" % value
+	return label.rstrip("0").rstrip(".")
+
+static func roll_info(affix:Dictionary)->Dictionary:
+	var span:=bounds(affix_by_id(affix.id),int(affix.tier))
+	var low:=snappedf(span.x,0.001)
+	var high:=snappedf(span.y,0.001)
+	var fixed:=is_equal_approx(low,high)
+	return {"low":low,"high":high,"fixed":fixed,"quality":1.0 if fixed else clampf((float(affix.value)-low)/(high-low),0,1),
+		"current":roll_number(affix.stat,float(affix.value)),"range":roll_number(affix.stat,low)+"–"+roll_number(affix.stat,high)}
 
 static func _int_in_range(value:Variant,low:int,high:int)->bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value)) and int(value)>=low and int(value)<=high

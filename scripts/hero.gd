@@ -10,6 +10,7 @@ var dash_time := 0.0
 var dash_dir := Vector3.ZERO
 var swing := 0.0
 var walk_clock := 0.0
+var respawn_pos:=Vector3(0,0.15,13)
 
 func _ready() -> void:
 	collision_layer = 4
@@ -66,6 +67,10 @@ func _ready() -> void:
 	GEO.box(sword,Vector3(0.10,0.09,0.23),leather,Vector3(0,0,0.07))
 	GEO.cylinder(sword,0.08,0.075,bronze,Vector3(0,0,0.21),6).rotation.x=PI/2
 
+	GEO.batch_visuals(visual)
+	GEO.batch_visuals(sword)
+	for leg in legs: GEO.batch_visuals(leg)
+
 func face(dir: Vector3) -> void:
 	if dir.length_squared()>0.001:
 		aim=Vector3(dir.x,0,dir.z).normalized()
@@ -100,5 +105,5 @@ func _physics_process(delta: float) -> void:
 	for i in legs.size():
 		legs[i].rotation.x=sin(walk_clock+i*PI)*minf(Vector2(velocity.x,velocity.z).length()/move_speed,1.0)*0.37
 	if position.y < -3:
-		position=Vector3(0,0.15,13)
+		position=respawn_pos
 		velocity=Vector3.ZERO

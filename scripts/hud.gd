@@ -4,6 +4,7 @@ const TALENTS = preload("res://scripts/models/talents.gd")
 const COMBAT = preload("res://scripts/models/combat.gd")
 const STATS = preload("res://scripts/models/stats.gd")
 const BOOK=preload("res://scripts/models/skillbook.gd")
+const DUNGEONS=preload("res://scripts/models/dungeons.gd")
 signal ability_requested(id: String)
 signal inventory_action(action: String,index: int)
 signal talent_requested(id: String)
@@ -13,6 +14,16 @@ signal support_requested(skill:String,support:String)
 var skill_slot:=0
 var talent_sel:="origin"
 signal restart_requested
+signal route_requested(route:int,replay:bool)
+var bulk_rarity:=-1
+var route_selection:=0
+var map_tiles:Dictionary={}
+var seen_tiles:Dictionary={}
+var map_gate:=Vector2(0,-17)
+var zone_name:="The Broken Court"
+var route_name:="Charted"
+var required:=18
+var boss_defeated:=false
 
 const INK:=Color("#eddfc9")
 const MUTED:=Color("#adad9d")
@@ -96,7 +107,7 @@ func _input(event:InputEvent)->void:
 			_toggle("talents")
 			get_viewport().set_input_as_handled()
 		elif event.physical_keycode==KEY_ESCAPE and modal!="" and modal!="death":
-			modal=""
+			modal="bag" if modal=="bulk" else ""
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenTouch:
 		if event.pressed:
@@ -117,7 +128,7 @@ func _input(event:InputEvent)->void:
 		_update_steer(event.position)
 
 func _toggle(which:String)->void:
-	if modal=="death": return
+	if modal in ["death","bulk","descent"]: return
 	modal="" if modal==which else which
 	if OS.is_debug_build() and modal=="bag": print("GRAVENWAKE_BAG")
 	if OS.is_debug_build() and modal=="skills": print("GRAVENWAKE_SKILLBOOK")
@@ -147,7 +158,17 @@ func _press(point:Vector2,index:int)->bool:
 			var action:String=t.action
 			match action:
 				"bag","talents","skills": _toggle(action)
-				"close": modal="";held.clear()
+				"close": modal="bag" if modal=="bulk" else "";held.clear()
+				"bulk_choose":
+					bulk_rarity=int(t.value);modal="bulk"
+				"bulk_confirm":
+					inventory_action.emit("bulk",bulk_rarity)
+					modal="bag";selection=-1;equipped_slot="";stat_view=false;page=0
+				"lock":
+					if selection>=0: inventory_action.emit("lock",selection)
+				"route_select": route_selection=int(t.value)
+				"route_descend": route_requested.emit(route_selection,false)
+				"route_replay": route_requested.emit(route_selection,true)
 				"previous": page=maxi(0,page-1);selection=-1
 				"next": page=mini(maxi(0,ceili(float(state.inventory.size())/8.0)-1),page+1);selection=-1
 				"select":
@@ -214,7 +235,7 @@ func _draw()->void:
 	var h:=size.y
 	_panel(Rect2(18,18,300,155))
 	_text("GRAVENWAKE",Vector2(33,43),21,GOLD)
-	_text("LV %d   /   DEPTH %d" % [state.level,state.depth],Vector2(33,63),12,MUTED)
+	_fit_text("LV %d   /   DEPTH %d   /   %s" % [state.level,state.depth,route_name.to_upper()],Vector2(33,63),12,267,MUTED)
 	_bar(Rect2(33,74,210,17),health/max_health,RED)
 	_text("%d/%d" % [ceili(health),roundi(max_health)],Vector2(249,88),13)
 	_bar(Rect2(33,97,210,13),focus/max_focus,TEAL)
@@ -230,8 +251,9 @@ func _draw()->void:
 	if hit_flash>0:
 		draw_rect(Rect2(1,1,w-2,h-2),Color(0.95,0.18,0.1,hit_flash*0.38),false,8)
 	_panel(Rect2(w/2-130,18,260,62))
-	_center_text("CLEARED  %d / %d" % [total-alive,total],Vector2(w/2,42),17,GOLD)
-	_center_text("GATE OPEN" if gate_open else "CINDER RUINS",Vector2(w/2,64),12,TEAL if gate_open else MUTED)
+	_center_text("CLEARED  %d / %d" % [total-alive,required],Vector2(w/2,42),17,GOLD)
+	var objective:="GATE OPEN" if gate_open else (zone_name if map_tiles.is_empty() else ("GUARDIAN SLAIN" if boss_defeated else "GUARDIAN REQUIRED"))
+	_center_text(objective,Vector2(w/2,64),12,TEAL if gate_open else MUTED)
 	_button(Rect2(w-335,18,100,42),"SKILLS","skills")
 	_button(Rect2(w-228,18,100,42),"GEAR  "+str(state.inventory.size()),"bag")
 	_button(Rect2(w-121,18,103,42),"TALENTS "+str(state.points),"talents")
@@ -260,6 +282,12 @@ func _draw()->void:
 	elif modal=="skills":
 		ui_targets.clear()
 		_draw_skills()
+	elif modal=="bulk":
+		ui_targets.clear()
+		_draw_bulk()
+	elif modal=="descent":
+		ui_targets.clear()
+		_draw_descent()
 	elif modal=="death":
 		ui_targets.clear()
 		draw_rect(Rect2(0,0,w,h),Color(0.02,0.03,0.04,0.78))
@@ -271,12 +299,17 @@ func _draw()->void:
 func _minimap(center:Vector2)->void:
 	draw_circle(center,75,BG)
 	draw_arc(center,75,0,TAU,64,BORDER,2,true)
-	draw_rect(Rect2(center-Vector2(56,51),Vector2(112,102)),Color("#37424b"),false,1.5)
+	if map_tiles.is_empty():
+		draw_rect(Rect2(center-Vector2(56,51),Vector2(112,102)),Color("#37424b"),false,1.5)
+	else:
+		for tile in map_tiles:
+			var point:=center+Vector2(tile.x,tile.y)*4.9
+			draw_rect(Rect2(point-Vector2(2.25,2.25),Vector2(4.5,4.5)),Color("#9d9277") if seen_tiles.has(tile) else Color("#36322b"))
 	for p in minimap_enemies:
 		draw_circle(center+p*2.45,2.5,RED)
 	for p in minimap_loot:
 		draw_circle(center+p*2.45,2.7,GOLD)
-	draw_circle(center+Vector2(0,-17)*2.45,4,TEAL if gate_open else MUTED)
+	draw_circle(center+map_gate*2.45,4,TEAL if gate_open else MUTED)
 	draw_circle(center+minimap_player*2.45,4.5,Color.WHITE)
 
 func _draw_skill(id:String)->void:
@@ -345,7 +378,7 @@ func _draw_bag()->void:
 			var color:Color=ITEMS.COLORS[int(item.rarity)]
 			draw_rect(Rect2(row.position+Vector2(6,6),Vector2(5,34)),color)
 			_fit_text(item.name,row.position+Vector2(19,28),18,330,color)
-			_text(str(item.slot).to_upper(),row.position+Vector2(370,28),12,MUTED)
+			_text(("LOCK • " if state.is_locked(item.id) else "")+str(item.slot).to_upper(),row.position+Vector2(365,28),11,GOLD if state.is_locked(item.id) else MUTED)
 			ui_targets.append({"rect":row,"action":"select","value":index})
 			if selection==index: draw_rect(row,GOLD,false,2)
 		else:
@@ -353,12 +386,20 @@ func _draw_bag()->void:
 	_button(Rect2(left,top+436,90,38),"PREV","previous",null,page>0)
 	_text("PAGE %d / %d" % [page+1,maxi(1,ceili(float(state.inventory.size())/8.0))],Vector2(left+112,top+461),14,MUTED)
 	_button(Rect2(left+400,top+436,90,38),"NEXT","next",null,(page+1)*8<state.inventory.size())
+	for r_index in 4:
+		var summary:Dictionary=state.bulk_summary(r_index)
+		var button:=Rect2(left+r_index*123,top+483,119,42)
+		_button(button,"%s %d" % [ITEMS.LABELS[r_index],summary.count],"bulk_choose",r_index,summary.count>0)
+		draw_rect(Rect2(button.position+Vector2(8,7),Vector2(3,28)),ITEMS.COLORS[r_index])
+	_text("BULK SALVAGE — EXACT RARITY",Vector2(left,top+478),11,MUTED)
 	var rx:=left+522
 	_button(Rect2(rx,top-15,125,39),"LOADOUT","loadout")
 	_button(Rect2(rx+136,top-15,125,39),"STATS","stats")
 	if stat_view:
 		_draw_stats(Vector2(rx,top+53))
 	elif selection>=0 and selection<state.inventory.size():
+		var protected:bool=state.is_locked(state.inventory[selection].id)
+		_button(Rect2(rx+275,top-15,235,39),"UNLOCK ITEM" if protected else "LOCK ITEM","lock")
 		_draw_item(state.inventory[selection],Vector2(rx,top+52),false)
 	elif equipped_slot!="" and state.equipment.has(equipped_slot):
 		_draw_item(state.equipment[equipped_slot],Vector2(rx,top+52),true)
@@ -390,7 +431,10 @@ func _draw_item(item:Dictionary,start:Vector2,equipped:bool)->void:
 	for side in ["prefix","suffix"]:
 		for affix in item.affixes:
 			if affix.side!=side: continue
-			_fit_text("%s%d  %s" % ["P" if side=="prefix" else "S",affix.tier,ITEMS.format_stat(affix.stat,affix.value)],Vector2(rx,y),15,500,GOLD if side=="prefix" else Color("#9fcfe6"))
+			var roll:=ITEMS.roll_info(affix)
+			_fit_text("%s T%d  +%s %s" % ["P" if side=="prefix" else "S",ITEMS.display_tier(int(affix.tier)),roll.current,ITEMS.STAT_LABELS[affix.stat]],Vector2(rx,y),14,318,GOLD if side=="prefix" else Color("#9fcfe6"))
+			_fit_text("FIXED" if roll.fixed else roll.range,Vector2(rx+319,y),12,135,MUTED)
+			_bar(Rect2(rx+457,y-10,51,6),float(roll.quality),TEAL if not roll.fixed else GOLD)
 			y+=21
 	if item.affixes.is_empty():
 		_text("No explicit modifiers.",Vector2(rx,y),15,MUTED)
@@ -399,12 +443,12 @@ func _draw_item(item:Dictionary,start:Vector2,equipped:bool)->void:
 		_button(Rect2(rx,button_y,164,42),"UNEQUIP","unequip",ITEMS.SLOTS.find(item.slot),item.slot!="weapon" and state.inventory.size()<state.CAPACITY)
 	else:
 		_button(Rect2(rx,button_y,162,42),"EQUIP","equip")
-		_button(Rect2(rx+174,button_y,162,42),"SALVAGE","salvage")
+		_button(Rect2(rx+174,button_y,162,42),"SALVAGE","salvage",null,not state.is_locked(item.id))
 		_button(Rect2(rx+348,button_y,162,42),"TEMPER  5D","temper",null,state.can_craft(selection,"temper"))
 		_button(Rect2(rx,button_y+50,162,42),"INSCRIBE  3D","inscribe",null,state.can_craft(selection,"inscribe"))
 		_button(Rect2(rx+174,button_y+50,162,42),"REFINE  1S","refine",null,state.can_craft(selection,"refine"))
 		_button(Rect2(rx+348,button_y+50,162,42),"ASCEND  1G","ascend",null,state.can_craft(selection,"ascend"))
-		_fit_text("Temper rerolls • Inscribe adds • Refine rolls values • Ascend raises rarity",Vector2(rx,button_y+112),12,510,MUTED)
+		_fit_text("Refine rerolls within shown ranges; bar shows roll quality.",Vector2(rx,button_y+112),12,510,MUTED)
 		_text("D: dust   S: shard   G: sigil",Vector2(rx,button_y+132),12,MUTED)
 
 func _draw_stats(start:Vector2)->void:
@@ -456,8 +500,9 @@ func _draw_skills()->void:
 	var linked:Array=state.skill_links(skill)
 	var cap:=BOOK.socket_count(rank,state.level)
 	_fit_text(COMBAT.SKILLS[skill].name+"  /  RANK "+str(plan.rank),Vector2(rx,y),22,570,GOLD)
-	_bar(Rect2(rx,y+12,250,7),float(state.skill_xp(skill))/BOOK.rank_needed(rank),GOLD)
-	_text("Mastery %d/%d     Links %d/%d" % [state.skill_xp(skill),BOOK.rank_needed(rank),linked.size(),cap],Vector2(rx,y+36),14,MUTED)
+	_bar(Rect2(rx,y+12,250,7),1.0 if rank==10 else float(state.skill_xp(skill))/BOOK.rank_needed(rank),GOLD)
+	_text("MAX" if rank==10 else "%d/%d XP" % [state.skill_xp(skill),BOOK.rank_needed(rank)],Vector2(rx+260,y+20),11,MUTED)
+	_text("Mastery %d/10   +%d bonus   Links %d/%d" % [rank,plan.rank-rank,linked.size(),cap],Vector2(rx,y+36),14,MUTED)
 	_text("Focus %.1f  •  Cooldown %.2fs  •  Avg. hit %.1f" % [plan.cost,plan.cooldown,COMBAT.estimate_plan(plan)],Vector2(rx,y+57),15,INK)
 	_text("Shots %d  /  Pierce %d  /  Chain %d  /  Range %.1f" % [plan.projectiles,plan.pierce,plan.chain,plan.range],Vector2(rx,y+79),14,MUTED)
 	_text("SUPPORTS — TAP TO LINK / UNLINK",Vector2(rx,y+107),14,GOLD)
@@ -477,7 +522,8 @@ func _draw_skills()->void:
 		elif not eligible: _text("—",rect.position+Vector2(249,17),13,MUTED)
 		if linked_here: draw_rect(rect,GOLD,false,2)
 		if eligible and (linked_here or linked.size()<cap): ui_targets.append({"rect":rect,"action":"support","value":support.id})
-	_text("More sockets unlock with mastery or character levels 6 and 12.",Vector2(rx,y+448),12,MUTED)
+	_text("2nd link: mastery 3 or char. level 6 • 3rd: mastery 6 or char. level 12",Vector2(rx,y+448),12,MUTED)
+	_text("Rank bonuses: Archivist, Sage’s Lantern, Studied prefix (item lv 7+).",Vector2(rx,y+464),12,MUTED)
 
 func _draw_talents()->void:
 	var r:=_modal_background("DISCIPLINES   /   %d POINTS" % state.points)
@@ -517,3 +563,35 @@ func _draw_talents()->void:
 	_fit_text(selected.name+"  •  "+selected.desc,Vector2(r.position.x+40,y+25),17,r.size.x-440,GOLD)
 	_button(Rect2(r.end.x-342,y+6,154,42),"REFUND 1D","refund",selected.id,state.dust>=1 and TALENTS.can_refund(selected.id,state.allocated))
 	_button(Rect2(r.end.x-176,y+6,154,42),"ALLOCATE","talent",selected.id,TALENTS.can_allocate(selected.id,state.allocated,state.points))
+
+func _draw_bulk()->void:
+	var r:=_modal_background("BULK SALVAGE")
+	if bulk_rarity<0 or bulk_rarity>=ITEMS.LABELS.size(): return
+	var summary:Dictionary=state.bulk_summary(bulk_rarity)
+	var x:=r.get_center().x
+	_center_text("%d %s items" % [summary.count,ITEMS.LABELS[bulk_rarity]],Vector2(x,212),31,ITEMS.COLORS[bulk_rarity])
+	_center_text("Only unlocked items of this exact rarity, across every pack page.",Vector2(x,259),18,MUTED)
+	_center_text("Equipped and locked items are protected.",Vector2(x,294),18,TEAL)
+	_panel(Rect2(x-320,326,640,96))
+	_center_text("RECOVERED MATERIALS",Vector2(x,355),15,GOLD)
+	_center_text("+%d dust       +%d shards       +%d sigils" % [summary.dust,summary.shards,summary.sigils],Vector2(x,389),22)
+	_center_text("Salvaged items cannot be recovered.",Vector2(x,465),15,RED)
+	_button(Rect2(x-260,508,245,56),"CANCEL","close")
+	_button(Rect2(x+15,508,245,56),"SALVAGE %d" % summary.count,"bulk_confirm",null,summary.count>0)
+
+func _draw_descent()->void:
+	var r:=_modal_background("CHOOSE YOUR DESCENT")
+	_text("Depth %d cleared  •  Choose the risk for your next expedition." % state.depth,r.position+Vector2(30,85),17,MUTED)
+	var x:=r.position.x+30
+	var y:=r.position.y+112
+	for i in DUNGEONS.ROUTES.size():
+		var route:Dictionary=DUNGEONS.ROUTES[i]
+		var rect:=Rect2(x,y+i*124,r.size.x-60,112)
+		draw_style_box(small_style,rect)
+		if route_selection==i: draw_rect(rect,GOLD,false,2)
+		_text(route.name.to_upper(),rect.position+Vector2(20,30),22,GOLD if route_selection==i else INK)
+		_fit_text(route.desc,rect.position+Vector2(20,65),16,rect.size.x-40,MUTED)
+		_text("Enemy life ×%.2f    Damage ×%.2f    Loot ×%.2f    XP ×%.2f    Item level +%d" % [route.health,route.damage,route.loot,route.xp,route.level],rect.position+Vector2(20,92),14,TEAL)
+		ui_targets.append({"rect":rect,"action":"route_select","value":i})
+	_button(Rect2(r.position.x+30,r.end.y-84,510,52),"REPLAY DEPTH %d" % state.depth,"route_replay")
+	_button(Rect2(r.end.x-540,r.end.y-84,510,52),"DESCEND TO DEPTH %d" % mini(500,state.depth+1),"route_descend")

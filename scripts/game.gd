@@ -1,6 +1,7 @@
 extends Node3D
 const GEO = preload("res://scripts/geometry.gd")
 const WORLD = preload("res://scripts/world.gd")
+const DUNGEONS=preload("res://scripts/models/dungeons.gd")
 const HERO = preload("res://scripts/hero.gd")
 const ENEMY = preload("res://scripts/enemy.gd")
 const HUD = preload("res://scripts/hud.gd")
@@ -33,6 +34,9 @@ var tonics := 3
 var kills := 0
 var total := 0
 var gate_open := false
+var boss_defeated:=false
+var gate_prompted:=false
+var seen_tiles:Dictionary={}
 var transitioning := false
 var test_mode := false
 var movement_logged := false
@@ -64,6 +68,7 @@ func _ready() -> void:
 	hud.skill_bind_requested.connect(_bind_skill)
 	hud.support_requested.connect(_toggle_support)
 	hud.restart_requested.connect(_restart)
+	hud.route_requested.connect(_choose_route)
 	flash_material=GEO.material(Color("#d5bd8c"),0.8)
 	bolt_material=GEO.material(Color("#ef9d53"),1.5)
 	_build_zone()
@@ -102,19 +107,23 @@ func _build_zone() -> void:
 	projectiles.clear()
 	cooldowns.clear()
 	gate_open=false
+	boss_defeated=false
+	gate_prompted=false
+	seen_tiles.clear()
 	kills=0
-	rng.seed=state.run_seed+state.depth*17027+state.xp
+	rng.seed=state.run_seed+state.depth*17027+state.expedition*65537+state.xp
 	zone=Node3D.new()
 	add_child(zone)
 	world=WORLD.new()
 	zone.add_child(world)
-	world.build(state.run_seed,state.depth)
+	world.build(state.run_seed,state.depth,state.route,state.expedition)
 	hero=HERO.new()
-	hero.position=WORLD.START
+	hero.position=world.start_pos
+	hero.respawn_pos=world.start_pos
 	zone.add_child(hero)
 	for spawn in world.spawn_plan:
 		var enemy=ENEMY.new()
-		enemy.configure(spawn.kind,state.depth)
+		enemy.configure(spawn.kind,state.depth,world.risk,spawn.get("elite",false),spawn.get("boss_style",""))
 		enemy.position=spawn.pos
 		zone.add_child(enemy)
 		enemies.append(enemy)
@@ -131,8 +140,14 @@ func _build_zone() -> void:
 	hud.steer=Vector2.ZERO
 	hud.held.clear()
 	hud.messages.clear()
-	hud.note("Clear the ruins and open the descent.")
-	hud.note("Depth %d — The Broken Court" % state.depth)
+	hud.note("Clear the ruins and open the descent." if world.tiles.is_empty() else "Defeat the guardian and clear %d foes." % world.required_kills)
+	hud.note("Depth %d — %s" % [state.depth,world.zone_name])
+	hud.map_tiles=world.tiles
+	hud.map_gate=Vector2(world.gate_pos.x,world.gate_pos.z)
+	hud.zone_name=world.zone_name
+	hud.required=world.required_kills
+	hud.route_name=world.risk.name
+	if OS.is_debug_build() and not world.tiles.is_empty(): print("GRAVENWAKE_DUNGEON ",state.depth," ",state.route)
 	_camera_follow(1.0)
 	transitioning=false
 	_refresh_hud()
@@ -165,7 +180,7 @@ func _physics_process(delta:float) -> void:
 		if stick.length()>0.17: direction+=stick
 	hero.move_input=(direction+hud.steer).limit_length()
 	hero.move_speed=stats.move_speed*player_conditions.move_factor()
-	if not movement_logged and _distance(hero.position,WORLD.START)>0.75:
+	if not movement_logged and _distance(hero.position,world.start_pos)>0.75:
 		movement_logged=true
 		if OS.is_debug_build(): print("GRAVENWAKE_MOVED")
 	for id in cooldowns:
@@ -184,9 +199,16 @@ func _physics_process(delta:float) -> void:
 	_update_projectiles(delta)
 	_update_enemies(delta)
 	_update_drops(delta)
-	if gate_open and _distance(hero.position,WORLD.GATE)<1.9 and hp>0:
-		transitioning=true
-		call_deferred("_advance")
+	if gate_open and hp>0:
+		var gate_distance:=_distance(hero.position,world.gate_pos)
+		if gate_distance>2.7: gate_prompted=false
+		if gate_distance<1.9 and not gate_prompted:
+			gate_prompted=true
+			hud.steer=Vector2.ZERO
+			hud.finger=-100
+			hud.held.clear()
+			hud.modal="descent"
+			if OS.is_debug_build(): print("GRAVENWAKE_DESCENT")
 
 func _distance(a:Vector3,b:Vector3) -> float:
 	return Vector2(a.x-b.x,a.z-b.z).length()
@@ -196,7 +218,7 @@ func _nearest(radius:float) -> Variant:
 	var limit:=radius
 	for enemy in enemies:
 		var distance:=_distance(hero.position,enemy.position)
-		if enemy.active and distance<limit:
+		if enemy.active and distance<limit and world.line_open(hero.position,enemy.position):
 			best=enemy
 			limit=distance
 	return best
@@ -229,7 +251,7 @@ func _cast(action:String)->void:
 		hero.begin_dash(direction)
 		_pulse(hero.position,1.55,Color("#83d8cd"))
 		for enemy in enemies.duplicate():
-			if _distance(hero.position,enemy.position)<2.1*_area_scale(plan,skill):
+			if _distance(hero.position,enemy.position)<2.1*_area_scale(plan,skill) and world.line_open(hero.position,enemy.position):
 				_hit_plan(enemy,plan)
 	elif "projectile" in skill.tags:
 		hero.strike(direction)
@@ -250,7 +272,7 @@ func _cast(action:String)->void:
 		var color:Color={"arc":Color("#d8ba9c"),"rime":Color("#94d6ef"),"cinder":Color("#d98e54"),"maul":Color("#a59684")}.get(id,Color("#dbb891"))
 		_pulse(hero.position,float(plan.range),color)
 		for enemy in enemies.duplicate():
-			if _distance(hero.position,enemy.position)>float(plan.range): continue
+			if _distance(hero.position,enemy.position)>float(plan.range) or not world.line_open(hero.position,enemy.position): continue
 			if id=="arc" and direction.dot(_flat_dir(hero.position,enemy.position))<=-0.1: continue
 			_hit_plan(enemy,plan)
 	if OS.is_debug_build() and id in ["rime","storm","barbs","gloam","maul","cinder"]: print("GRAVENWAKE_SKILL ",id)
@@ -266,7 +288,7 @@ func _chain_target(origin:Vector3,radius:float,seen:Dictionary):
 	var limit:=radius
 	for enemy in enemies:
 		var distance:=_distance(origin,enemy.position)
-		if enemy.active and not seen.has(enemy.get_instance_id()) and distance<limit:
+		if enemy.active and not seen.has(enemy.get_instance_id()) and distance<limit and world.line_open(origin,enemy.position):
 			closest=enemy
 			limit=distance
 	return closest
@@ -294,13 +316,17 @@ func _update_projectiles(delta:float)->void:
 		var before:=node.position
 		node.position+=p.direction*17.0*delta
 		p.remaining=float(p.remaining)-delta
-		var consumed:=false
+		var consumed:bool=not world.line_open(before,node.position)
+		if consumed:
+			node.queue_free()
+			projectiles.remove_at(i)
+			continue
 		var first:Variant=null
 		var first_distance:=INF
 		var a:=Vector2(before.x,before.z)
 		var b:=Vector2(node.position.x,node.position.z)
 		for enemy in enemies:
-			if p.seen.has(enemy.get_instance_id()): continue
+			if p.seen.has(enemy.get_instance_id()) or not world.line_open(before,enemy.position): continue
 			var point:=Vector2(enemy.position.x,enemy.position.z)
 			var closest:=Geometry2D.get_closest_point_to_segment(point,a,b)
 			var distance:=point.distance_to(a)
@@ -339,14 +365,15 @@ func _update_enemies(delta:float) -> void:
 		if dot>0 and enemy.damage(dot):
 			_kill(enemy)
 			continue
+		if not enemy.alerted and _distance(enemy.position,hero.position)>enemy.trigger_dist: continue
 		var separation:=Vector3.ZERO
 		for other in enemies:
 			if other==enemy: continue
 			var dist:=_distance(enemy.position,other.position)
 			if dist<1.2 and dist>0.02:
 				separation+=_flat_dir(other.position,enemy.position)*(1.2-dist)
-		var strike:Dictionary=enemy.tick(delta,hero.position,separation)
-		if not strike.is_empty() and hero.dash_time<=0 and _distance(hero.position,strike.position)<float(strike.radius):
+		var strike:Dictionary=enemy.tick(delta,hero.position,separation,world)
+		if not strike.is_empty() and hero.dash_time<=0 and _distance(hero.position,strike.position)<float(strike.radius) and world.line_open(strike.position,hero.position):
 			_damage_player(float(strike.damage),str(strike.type),enemy.offense,strike.tags)
 			_pulse(strike.position,float(strike.radius),Color("#e47759"))
 
@@ -409,14 +436,15 @@ func _kill(enemy)->void:
 	kills+=1
 	var position:Vector3=enemy.position
 	var boss:bool=enemy.kind=="guardian"
-	var levels:int=state.award_xp(enemy.reward+state.depth-1)
+	if boss: boss_defeated=true
+	var levels:int=state.award_xp(roundi((enemy.reward+state.depth-1)*float(world.risk.xp)))
 	for id in state.award_mastery(enemy.last_skill):
 		hud.note(COMBAT.SKILLS[id].name+" mastery "+str(state.skill_rank(id)))
-	state.dust+=2 if boss else 1
+	state.dust+=roundi((2 if boss else (2 if enemy.elite else 1))*float(world.risk.loot))
 	if boss:
 		state.shards+=2
-		state.sigils+=1
-	elif kills%5==0:
+		state.sigils+=1+(1 if state.route==2 else 0)
+	elif enemy.elite or kills%5==0:
 		state.shards+=1
 	if levels>0:
 		_recalculate(true)
@@ -426,15 +454,26 @@ func _kill(enemy)->void:
 				hud.note("Learned "+COMBAT.SKILLS[def.id].name)
 	if kills%4==0:
 		tonics=mini(3,tonics+1)
-	if boss or kills==1 or rng.randf()<0.65:
-		var rarity: int=2 if boss else (1 if kills==1 else -1)
-		_spawn_drop(ITEMS.roll(rng,mini(500,state.depth+int(state.level/3.0)),rarity),position)
+	var expected:float=0.65*float(world.risk.loot)
+	var guarantee:bool=boss or enemy.elite or kills==1
+	var count:=floori(expected)+(1 if rng.randf()<fmod(expected,1.0) else 0)
+	if guarantee: count=maxi(1,count)
+	if boss and state.route>0: count+=state.route
+	var item_level:=mini(500,state.depth+int(state.level/3.0)+int(world.risk.level))
+	for i in count:
+		var rarity:int=ITEMS.rarity_for(rng,item_level)
+		if i==0:
+			if boss: rarity=maxi(2,rarity)
+			elif enemy.elite or kills==1: rarity=maxi(1,rarity)
+		var offset:=Vector3(0.4*(i%2),0,0.4*floori(i/2.0))
+		_spawn_drop(ITEMS.roll(rng,item_level,rarity),position+offset)
 	enemies.erase(enemy)
 	enemy.queue_free()
-	if enemies.is_empty():
+	if not gate_open and boss_defeated and kills>=world.required_kills:
 		gate_open=true
 		world.unlock_gate()
-		hud.note("The gate is open. Descend to the next depth.")
+		hud.note("Descent open — choose your route.")
+		if OS.is_debug_build(): print("GRAVENWAKE_GATE")
 	_save()
 
 func _spawn_drop(item:Dictionary,position:Vector3) -> void:
@@ -516,6 +555,18 @@ func _recalculate(heal:bool=false) -> void:
 
 func _inventory_action(action:String,index:int) -> void:
 	var result:=false
+	if action=="bulk":
+		var report:Dictionary=state.bulk_salvage(index)
+		if int(report.count)>0:
+			_save()
+			hud.note("Salvaged %d %s items" % [report.count,ITEMS.LABELS[index]])
+			if OS.is_debug_build(): print("GRAVENWAKE_BULK ",index," ",report.count)
+		return
+	if action=="lock":
+		if state.toggle_item_lock(index):
+			_save()
+			if OS.is_debug_build(): print("GRAVENWAKE_LOCK ",index)
+		return
 	match action:
 		"equip": result=state.equip(index)
 		"salvage": result=state.salvage(index)
@@ -523,6 +574,7 @@ func _inventory_action(action:String,index:int) -> void:
 		"unequip":
 			if index>=0 and index<ITEMS.SLOTS.size(): result=state.unequip(ITEMS.SLOTS[index])
 	if result:
+		if OS.is_debug_build() and action=="refine": print("GRAVENWAKE_REFINE")
 		_recalculate()
 		_save()
 		hud.note("Equipment updated" if action in ["equip","unequip"] else ("Item salvaged" if action=="salvage" else ITEMS.CRAFTS[action].label+" completed"))
@@ -554,10 +606,17 @@ func _toggle_support(skill:String,support:String)->void:
 		hud.note("Support links updated")
 		if OS.is_debug_build(): print("GRAVENWAKE_LINK ",skill," ",support)
 
-func _advance() -> void:
-	state.depth+=1
+func _choose_route(next_route:int,replay:bool)->void:
+	if not gate_open or transitioning or hp<=0 or hud.modal!="descent" or next_route<0 or next_route>2: return
+	if _distance(hero.position,world.gate_pos)>2.7: return
+	transitioning=true
+	call_deferred("_advance",next_route,replay)
+
+func _advance(next_route:int=0,replay:bool=false) -> void:
+	state.begin_expedition(next_route,replay)
 	_save()
 	_build_zone()
+	if OS.is_debug_build(): print("GRAVENWAKE_EXPEDITION ",state.depth," ",state.route)
 
 func _restart() -> void:
 	if hp<=0 and not transitioning:
@@ -583,15 +642,22 @@ func _refresh_hud() -> void:
 	hud.cooldowns.clear()
 	for action in ["arc","lance","rime","storm","dash","tonic"]: hud.cooldowns[action]=cooldowns.get(state.action_skill(action),0.0)
 	hud.gate_open=gate_open
+	hud.boss_defeated=boss_defeated
+	var cell:=DUNGEONS.tile_at(hero.position)
+	for x in range(-4,5):
+		for y in range(-4,5):
+			var tile:=cell+Vector2i(x,y)
+			if world.tiles.has(tile) and Vector2(x,y).length()<=4.3: seen_tiles[tile]=true
+	hud.seen_tiles=seen_tiles
 	hud.minimap_player=Vector2(hero.position.x,hero.position.z)
 	hud.minimap_enemies.clear()
 	hud.minimap_loot.clear()
 	for enemy in enemies:
-		hud.minimap_enemies.append(Vector2(enemy.position.x,enemy.position.z))
+		if world.tiles.is_empty() or seen_tiles.has(DUNGEONS.tile_at(enemy.position)): hud.minimap_enemies.append(Vector2(enemy.position.x,enemy.position.z))
 	for drop in drops:
 		hud.minimap_loot.append(Vector2(drop.node.position.x,drop.node.position.z))
 	var target=_nearest(8.5)
 	hud.target_name="" if target==null else target.label_name
 	hud.target_ratio=0.0 if target==null else target.hp/target.max_hp
-	hud.target_boss=target!=null and target.kind=="guardian"
+	hud.target_boss=target!=null and (target.kind=="guardian" or target.elite)
 	hud.target_status="" if target==null else target.conditions.names()

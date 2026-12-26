@@ -14,6 +14,9 @@ var dust := 0
 var shards := 0
 var sigils := 0
 var run_seed := 743127
+var expedition := 0
+var route := 0
+var locked_items: Array = []
 var inventory: Array = []
 var equipment: Dictionary = {}
 var allocated: Array = []
@@ -30,6 +33,9 @@ func initialize(seed_value := 743127) -> void:
 	shards = 0
 	sigils = 0
 	run_seed = seed_value
+	expedition = 0
+	route = 0
+	locked_items.clear()
 	allocated.clear()
 	loadout=BOOK.ACTIONS.duplicate()
 	mastery.clear()
@@ -85,15 +91,50 @@ func equip(index: int) -> bool:
 		inventory.remove_at(index)
 	return true
 
+func is_locked(item_id:String)->bool:
+	return item_id in locked_items
+
+func toggle_item_lock(index:int)->bool:
+	if index<0 or index>=inventory.size(): return false
+	var id:String=inventory[index].id
+	if id in locked_items: locked_items.erase(id)
+	else: locked_items.append(id)
+	return true
+
+func salvage_value(rarity:int)->Dictionary:
+	return {"dust":1+rarity*2,"shards":1 if rarity>=1 else 0,"sigils":1 if rarity>=2 else 0}
+
 func salvage(index: int) -> bool:
-	if index < 0 or index >= inventory.size():
+	if index < 0 or index >= inventory.size() or is_locked(inventory[index].id):
 		return false
-	var rarity:int=inventory[index].rarity
-	dust += 1 + rarity * 2
-	if rarity>=1: shards+=1
-	if rarity>=2: sigils+=1
+	var value:=salvage_value(int(inventory[index].rarity))
+	dust+=value.dust
+	shards+=value.shards
+	sigils+=value.sigils
 	inventory.remove_at(index)
 	return true
+
+# Exact rarity only. Equipped and locked items never enter the batch.
+func bulk_summary(rarity:int)->Dictionary:
+	var result:Dictionary={"count":0,"dust":0,"shards":0,"sigils":0}
+	if rarity<0 or rarity>=ITEMS.LABELS.size(): return result
+	var value:=salvage_value(rarity)
+	for item in inventory:
+		if int(item.rarity)!=rarity or is_locked(item.id): continue
+		result.count+=1
+		for key in value: result[key]+=value[key]
+	return result
+
+func bulk_salvage(rarity:int)->Dictionary:
+	var summary:=bulk_summary(rarity)
+	for index in range(inventory.size()-1,-1,-1):
+		if int(inventory[index].rarity)==rarity and not is_locked(inventory[index].id): salvage(index)
+	return summary
+
+func begin_expedition(next_route:int,replay:bool=false)->void:
+	if not replay: depth=mini(depth+1,500)
+	route=clampi(next_route,0,2)
+	expedition=mini(expedition+1,1000000000)
 
 func currency(name:String)->int:
 	match name:
@@ -191,11 +232,11 @@ func refund_talent(id:String)->bool:
 	return true
 
 func to_dict() -> Dictionary:
-	return {"version":3,"level":level,"xp":xp,"points":points,"depth":depth,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
+	return {"version":4,"route":route,"expedition":expedition,"locked_items":locked_items,"level":level,"xp":xp,"points":points,"depth":depth,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
 
 func restore(data: Dictionary) -> bool:
 	var version:=int(data.get("version",0))
-	if version not in [1,2,3]:
+	if version not in [1,2,3,4]:
 		return false
 	if not (data.get("inventory") is Array and data.get("equipment") is Dictionary and data.get("allocated") is Array):
 		return false
@@ -225,6 +266,12 @@ func restore(data: Dictionary) -> bool:
 	run_seed = int(data.get("seed", 743127))
 	inventory = next_bag
 	equipment = next_equipped
+	expedition=clampi(int(data.get("expedition",0)),0,1000000000) if version>=4 else 0
+	route=clampi(int(data.get("route",0)),0,2) if version>=4 else 0
+	locked_items.clear()
+	if version>=4 and data.get("locked_items") is Array:
+		for id in data.locked_items:
+			if id is String and ids.has(id) and id not in locked_items: locked_items.append(id)
 	allocated = TALENTS.validate(data.allocated)
 	points = clampi(int(data.get("points", 0)), 0, maxi(0, level - allocated.size()))
 	loadout=BOOK.ACTIONS.duplicate()

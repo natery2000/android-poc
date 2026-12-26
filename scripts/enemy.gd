@@ -24,14 +24,32 @@ var reach := 1.8
 var tint := Color("#a5644d")
 var trigger_dist := 10.0
 var jiggle := 0.0
+var elite:=false
+var boss_style:=""
+var attack_cycle:=0
+var strike_radius:=1.8
+var strike_damage:=12.0
+var strike_type:="physical"
+var strike_spell:=false
+var alerted:=false
+var nav_delay:=0.0
+var nav_heading:=Vector3.ZERO
 
-func configure(type: String,depth: int) -> void:
+func configure(type: String,depth: int,risk:Dictionary={},is_elite:bool=false,style:String="") -> void:
+	elite=is_elite
+	boss_style=style
 	kind=type
 	var factor:=1.0+0.20*(depth-1)
 	if type=="caster":
 		label_name="Hollow Seer"; max_hp=27*factor; attack_damage=14*factor; speed=2.0; reward=11; reach=6.5; attack_radius=1.65; tint=Color("#514457")
 	elif type=="guardian":
 		label_name="The Gatebound"; max_hp=145*factor; attack_damage=22*factor; speed=1.9; reward=35; reach=3.2; attack_radius=2.9; tint=Color("#665947")
+	elif type=="warden":
+		label_name="Ossuary Warden"; max_hp=56*factor; attack_damage=12*factor; speed=2.1; reward=12; reach=2.0; attack_radius=1.9; tint=Color("#71746a")
+	elif type=="marksman":
+		label_name="Cloister Bowman"; max_hp=29*factor; attack_damage=13*factor; speed=2.3; reward=10; reach=7.4; attack_radius=1.10; tint=Color("#5b6141")
+	elif type=="brute":
+		label_name="Ashbound Mauler"; max_hp=75*factor; attack_damage=19*factor; speed=1.85; reward=15; reach=2.7; attack_radius=2.3; tint=Color("#856044")
 	else:
 		label_name="Cinder Stalker"; max_hp=37*factor; attack_damage=10*factor; speed=2.8; reward=8; reach=1.65; attack_radius=1.7; tint=Color("#793f34")
 	hp=max_hp
@@ -44,12 +62,41 @@ func configure(type: String,depth: int) -> void:
 		attack_type="void"
 		defenses={"armor":10.0*factor,"fire_res":0.15,"frost_res":0.15,"storm_res":0.15,"void_res":0.25,"block":0.10,"evasion":maxf(0,depth-1)}
 
+	if kind=="warden":
+		defenses.armor=13*factor
+		defenses.block=0.16
+	elif kind=="brute":
+		defenses.armor=7*factor
+		defenses.fire_res=0.20
+	elif kind=="marksman":
+		defenses.evasion=8+depth*2
+		trigger_dist=12
+	if kind=="guardian":
+		match boss_style:
+			"ossuary":
+				label_name="The Bone Regent"; max_hp*=1.18; tint=Color("#777b72"); attack_type="frost"; defenses.frost_res=0.32
+			"cloister":
+				label_name="The Veiled Prior"; max_hp*=1.08; tint=Color("#515b48"); attack_type="void"; defenses.void_res=0.35
+			"forge":
+				label_name="The Furnace Castellan"; max_hp*=1.32; tint=Color("#824d39"); attack_type="fire"; defenses.fire_res=0.38
+		if boss_style!="": reach=6.0; trigger_dist=12
+	max_hp*=float(risk.get("health",1.0))
+	attack_damage*=float(risk.get("damage",1.0))
+	speed*=float(risk.get("speed",1.0))
+	if elite:
+		label_name="Vowed "+label_name
+		max_hp*=1.65
+		attack_damage*=1.22
+		reward=roundi(reward*1.6)
+		tint=tint.lightened(0.12)
+	hp=max_hp
+
 func _ready() -> void:
 	collision_layer=2
 	collision_mask=1
 	var bounds:=CollisionShape3D.new()
 	var shape:=CapsuleShape3D.new()
-	var scale_factor:=1.5 if kind=="guardian" else 1.0
+	var scale_factor:=1.5 if kind=="guardian" else (1.16 if elite or kind=="brute" else 1.0)
 	shape.radius=0.45*scale_factor
 	shape.height=1.5*scale_factor
 	bounds.shape=shape
@@ -81,14 +128,22 @@ func _ready() -> void:
 	if kind=="caster":
 		GEO.cylinder(visual,0.038,1.77,dark,Vector3(0.50,0.91,-0.08),7)
 		GEO.cylinder(visual,0.15,0.27,GEO.material(Color("#9f91b5"),0.65),Vector3(0.50,1.83,-0.08),5,0.02)
-	elif kind=="guardian":
+	elif kind in ["guardian","warden","brute"]:
 		GEO.box(visual,Vector3(0.72,0.13,0.52),iron,Vector3(0,1.23,0.04))
 		GEO.box(visual,Vector3(0.12,0.08,1.1),iron,Vector3(0.50,0.85,-0.43))
 		GEO.box(visual,Vector3(0.36,0.09,0.08),iron,Vector3(0.50,0.85,0))
 		GEO.box(visual,Vector3(0.50,0.65,0.15),body,Vector3(-0.46,0.89,-0.16)).rotation.y=0.20
+	elif kind=="marksman":
+		var bow:=GEO.cylinder(visual,0.06,1.35,dark,Vector3(0.46,0.90,-0.10),6)
+		bow.rotation.z=0.20
+		GEO.box(visual,Vector3(0.06,0.06,0.72),bone,Vector3(0.46,0.91,-0.28))
 	else:
 		GEO.box(visual,Vector3(0.095,0.06,0.63),iron,Vector3(0.46,0.82,-0.36))
 		GEO.box(visual,Vector3(0.24,0.07,0.08),dark,Vector3(0.46,0.82,-0.06))
+	if elite:
+		var badge:=GEO.material(Color("#d9ab62"),0.5)
+		GEO.box(visual,Vector3(0.64,0.13,0.40),badge,Vector3(0,1.27,0))
+	GEO.batch_visuals(visual)
 	var ring:=TorusMesh.new()
 	ring.inner_radius=attack_radius-0.12
 	ring.outer_radius=attack_radius
@@ -97,11 +152,60 @@ func _ready() -> void:
 	telegraph=GEO.instance(self,ring,GEO.material(Color("#f06b52"),0.80),Vector3(0,0.09,0))
 	telegraph.visible=false
 
-func tick(delta: float,target: Vector3,separation: Vector3) -> Dictionary:
-	if not active:
-		return {}
+func _prepare_attack(target:Vector3,dir:Vector3)->void:
+	attack_cycle+=1
+	strike_radius=attack_radius
+	strike_damage=attack_damage
+	strike_type=attack_type
+	strike_spell=kind=="caster"
+	var aimed:=kind in ["caster","marksman"]
+	windup=0.75 if kind=="guardian" else 0.58
+	if kind=="brute": windup=0.95
+	if kind=="marksman": windup=0.92
+	if kind=="guardian" and boss_style!="":
+		var enraged:=hp/max_hp<0.5
+		var heavy:=attack_cycle%2==0
+		match boss_style:
+			"ossuary":
+				aimed=heavy
+				strike_spell=heavy
+				strike_type="frost" if heavy else "physical"
+				strike_radius=2.5 if heavy else 3.4
+				windup=1.10 if heavy else 0.85
+			"cloister":
+				aimed=true
+				strike_spell=true
+				strike_radius=3.0 if heavy else 1.7
+				windup=1.20 if heavy else 0.65
+			"forge":
+				aimed=heavy
+				strike_spell=heavy
+				strike_radius=3.8 if heavy else 2.5
+				windup=1.35 if heavy else 0.85
+		if heavy: strike_damage*=1.35
+		if enraged:
+			windup*=0.78
+			strike_radius*=1.12
+			strike_damage*=1.12
+	target_pos=target if aimed else position+dir.normalized()*0.85
+	var ring:=telegraph.mesh as TorusMesh
+	if strike_radius>ring.outer_radius:
+		ring.outer_radius=strike_radius
+		ring.inner_radius=strike_radius-0.12
+	else:
+		ring.inner_radius=strike_radius-0.12
+		ring.outer_radius=strike_radius
+	telegraph.visible=true
+	telegraph.global_position=Vector3(target_pos.x,0.1,target_pos.z)
+
+func tick(delta: float,target: Vector3,separation: Vector3,world=null) -> Dictionary:
+	if not active: return {}
 	var dir:=Vector3(target.x-position.x,0,target.z-position.z)
 	var dist:=dir.length()
+	if not alerted and dist>trigger_dist and windup<=0 and recovery<=0: return {}
+	var clear:bool=world==null or world.line_open(position,target)
+	if dist<trigger_dist and clear: alerted=true
+	if not alerted: return {}
 	velocity.y=-0.5 if is_on_floor() else maxf(-18.0,velocity.y-delta*24.0)
 	velocity.x=0; velocity.z=0
 	if windup>0:
@@ -110,28 +214,32 @@ func tick(delta: float,target: Vector3,separation: Vector3) -> Dictionary:
 		telegraph.visible=true
 		if windup<=0:
 			telegraph.visible=false
-			recovery=1.35 if kind=="caster" else 0.85
+			recovery=1.35 if kind in ["caster","marksman"] else 0.85
+			if kind=="guardian" and hp/max_hp<0.5: recovery*=0.72
 			move_and_slide()
-			return {"position":target_pos,"radius":attack_radius,"damage":attack_damage,"type":attack_type,"tags":["spell"] if kind=="caster" else ["attack"]}
+			return {"position":target_pos,"radius":strike_radius,"damage":strike_damage,"type":strike_type,"tags":["spell"] if strike_spell else ["attack"]}
 	elif recovery>0:
 		recovery-=delta*conditions.move_factor()
 		telegraph.visible=false
-	elif dist<reach:
-		windup=0.75 if kind=="guardian" else 0.58
-		telegraph.visible=true
-		target_pos=target if kind=="caster" else position+dir.normalized()*0.85
-		telegraph.global_position=Vector3(target_pos.x,0.1,target_pos.z)
-	elif dist<trigger_dist:
-		var move:= (dir.normalized() + separation*0.65).normalized()
+	elif dist<reach and clear and (kind!="guardian" or boss_style=="" or dist<3.5 or attack_cycle%2==1 or boss_style=="cloister"):
+		_prepare_attack(target,dir)
+	else:
+		nav_delay-=delta
+		if clear: nav_heading=dir.normalized()
+		elif nav_delay<=0:
+			nav_heading=world.path_heading(position,target)
+			nav_delay=0.30
+		var move:Vector3=(nav_heading+separation*0.25).normalized()
 		velocity.x=move.x*speed*conditions.move_factor(); velocity.z=move.z*speed*conditions.move_factor()
-		if dist>0.1:
-			visual.rotation.y=atan2(-dir.x,-dir.z)
+		if move.length_squared()>0.001:
+			visual.rotation.y=atan2(-move.x,-move.z)
 	move_and_slide()
 	jiggle+=delta*8
 	visual.position.y=sin(jiggle)*0.035 if absf(velocity.x)+absf(velocity.z)>0.2 else 0
 	return {}
 
 func damage(amount: float) -> bool:
+	alerted=true
 	hp=maxf(0.0,hp-amount)
 	if hp<=0:
 		active=false
