@@ -1,19 +1,35 @@
 extends SceneTree
-
+const ITEMS=preload("res://scripts/models/items.gd")
 func _initialize() -> void:
 	call_deferred("_render")
 
-func _render() -> void:
-	var scene = load("res://main.tscn").instantiate()
-	root.add_child(scene)
-	for i in 12:
-		await process_frame
+func _capture(path:String)->bool:
+	for i in 8: await process_frame
 	await RenderingServer.frame_post_draw
-	var image := root.get_texture().get_image()
-	if image == null or image.is_empty():
-		printerr("No rendered image.")
+	var image:=root.get_texture().get_image()
+	if image==null or image.is_empty(): return false
+	return image.save_png(path)==OK
+
+func _render() -> void:
+	var scene=load("res://main.tscn").instantiate()
+	root.add_child(scene)
+	if not await _capture("res://build/preview.png"):
+		printerr("Game render failed")
 		quit(1)
 		return
-	var result := image.save_png("res://build/preview.png")
-	print("Preview: ", result)
-	quit(0 if result == OK else 1)
+	# Seeded representative example for the desktop UI layout, not player loot.
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=61071
+	scene.state.pickup(ITEMS.roll(rng,13,3,"void_blade"))
+	scene.hud.modal="bag"
+	scene.hud.selection=0
+	if not await _capture("res://build/preview-item.png"):
+		quit(1)
+		return
+	scene.hud.selection=-1
+	scene.hud.stat_view=true
+	if not await _capture("res://build/preview-stats.png"):
+		quit(1)
+		return
+	print("Game, item inspector and character statistics captured")
+	quit(0)

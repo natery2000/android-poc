@@ -2,6 +2,7 @@ extends Control
 const ITEMS = preload("res://scripts/models/items.gd")
 const TALENTS = preload("res://scripts/models/talents.gd")
 const COMBAT = preload("res://scripts/models/combat.gd")
+const STATS = preload("res://scripts/models/stats.gd")
 signal ability_requested(id: String)
 signal inventory_action(action: String,index: int)
 signal talent_requested(id: String)
@@ -24,6 +25,12 @@ var health:=100.0
 var max_health:=100.0
 var focus:=50.0
 var max_focus:=50.0
+var ward:=0.0
+var max_ward:=0.0
+var player_status:=""
+var target_status:=""
+var equipped_slot:=""
+var stat_view:=false
 var tonics:=3
 var alive:=0
 var total:=0
@@ -41,7 +48,7 @@ var page:=0
 var gate_open:=false
 var ui_targets: Array[Dictionary]=[]
 var skill_centers: Dictionary={}
-var skill_radii:={"arc":55.0,"lance":48.0,"dash":43.0,"tonic":39.0}
+var skill_radii:={"arc":55.0,"lance":48.0,"dash":43.0,"tonic":39.0,"rime":43.0,"storm":43.0}
 var panel_style: StyleBoxFlat
 var small_style: StyleBoxFlat
 var hit_flash:=0.0
@@ -67,7 +74,7 @@ func note(message:String)->void:
 
 func _process(delta:float)->void:
 	joy_center=Vector2(118,size.y-111)
-	skill_centers={"arc":Vector2(size.x-97,size.y-107),"lance":Vector2(size.x-228,size.y-100),"dash":Vector2(size.x-150,size.y-224),"tonic":Vector2(size.x-303,size.y-213)}
+	skill_centers={"arc":Vector2(size.x-97,size.y-107),"lance":Vector2(size.x-228,size.y-100),"dash":Vector2(size.x-150,size.y-224),"tonic":Vector2(size.x-303,size.y-213),"rime":Vector2(size.x-93,size.y-346),"storm":Vector2(size.x-228,size.y-344)}
 	hit_flash=maxf(0,hit_flash-delta*3)
 	queue_redraw()
 
@@ -103,8 +110,11 @@ func _input(event:InputEvent)->void:
 func _toggle(which:String)->void:
 	if modal=="death": return
 	modal="" if modal==which else which
+	if OS.is_debug_build() and modal=="bag": print("GRAVENWAKE_BAG")
 	steer=Vector2.ZERO;finger=-100;held.clear()
 	selection=-1
+	equipped_slot=""
+	stat_view=false
 
 func _release(id:int)->void:
 	if id==finger:
@@ -129,11 +139,21 @@ func _press(point:Vector2,index:int)->bool:
 				"close": modal="";held.clear()
 				"previous": page=maxi(0,page-1);selection=-1
 				"next": page=mini(maxi(0,ceili(float(state.inventory.size())/8.0)-1),page+1);selection=-1
-				"select": selection=int(t.value)
-				"equip","salvage","temper":
+				"select":
+					selection=int(t.value);equipped_slot="";stat_view=false
+				"loadout":
+					selection=-1;equipped_slot="";stat_view=false
+				"stats":
+					selection=-1;equipped_slot="";stat_view=true
+					if OS.is_debug_build(): print("GRAVENWAKE_STATS")
+				"select_equipped":
+					selection=-1;equipped_slot=str(t.value);stat_view=false
+				"unequip":
+					inventory_action.emit(action,int(t.value));equipped_slot=""
+				"equip","salvage","temper","inscribe","refine","ascend":
 					if selection>=0:
 						inventory_action.emit(action,selection)
-						selection=-1
+						if action in ["equip","salvage"]: selection=-1
 				"talent":talent_requested.emit(str(t.value))
 				"restart":restart_requested.emit()
 			return true
@@ -176,7 +196,7 @@ func _draw()->void:
 	ui_targets.clear()
 	var w:=size.x
 	var h:=size.y
-	_panel(Rect2(18,18,300,126))
+	_panel(Rect2(18,18,300,155))
 	_text("GRAVENWAKE",Vector2(33,43),21,GOLD)
 	_text("LV %d   /   DEPTH %d" % [state.level,state.depth],Vector2(33,63),12,MUTED)
 	_bar(Rect2(33,74,210,17),health/max_health,RED)
@@ -184,6 +204,13 @@ func _draw()->void:
 	_bar(Rect2(33,97,210,13),focus/max_focus,TEAL)
 	_text("%d" % ceili(focus),Vector2(249,109),13)
 	_bar(Rect2(33,118,267,5),float(state.xp)/state.xp_needed(),GOLD)
+	if max_ward>0:
+		_bar(Rect2(33,131,210,11),ward/max_ward,Color("#a8c7ed"))
+		_text("W %d" % ceili(ward),Vector2(249,141),12)
+	else:
+		_text("WARD —",Vector2(33,142),11,MUTED)
+	if not player_status.is_empty(): _fit_text(player_status,Vector2(33,162),13,266,Color("#e6a578"))
+	else: _text("READY",Vector2(33,162),11,MUTED)
 	if hit_flash>0:
 		draw_rect(Rect2(1,1,w-2,h-2),Color(0.95,0.18,0.1,hit_flash*0.38),false,8)
 	_panel(Rect2(w/2-130,18,260,62))
@@ -196,8 +223,11 @@ func _draw()->void:
 		_panel(Rect2(w/2-122,89,244,42))
 		_center_text(target_name,Vector2(w/2,107),14,GOLD if target_boss else INK)
 		_bar(Rect2(w/2-107,115,214,7),target_ratio,RED)
+		if not target_status.is_empty():
+			_panel(Rect2(w/2-122,131,244,25))
+			_center_text(target_status,Vector2(w/2,149),12,TEAL)
 	for i in messages.size():
-		_text(messages[i],Vector2(28,175+i*23),15,GOLD if i==0 else MUTED)
+		_text(messages[i],Vector2(28,198+i*23),15,GOLD if i==0 else MUTED)
 	draw_circle(joy_center,joy_radius,Color(0.055,0.08,0.11,0.65))
 	draw_arc(joy_center,joy_radius,0,TAU,64,Color(0.75,0.69,0.55,0.65),2,true)
 	draw_circle(joy_center+steer*46,25,Color(0.79,0.70,0.51,0.65))
@@ -232,7 +262,7 @@ func _minimap(center:Vector2)->void:
 func _draw_skill(id:String)->void:
 	var p:Vector2=skill_centers[id]
 	var r:float=skill_radii[id]
-	var color:=RED if id=="arc" else (GOLD if id=="lance" else (TEAL if id=="dash" else Color("#9fd093")))
+	var color:Color={"arc":RED,"lance":GOLD,"dash":TEAL,"tonic":Color("#9fd093"),"rime":Color("#9ad8fb"),"storm":Color("#f0d376")}[id]
 	draw_circle(p,r,Color(0.055,0.09,0.13,0.91))
 	draw_arc(p,r,0,TAU,48,color,2.4,true)
 	if id=="arc":
@@ -244,11 +274,18 @@ func _draw_skill(id:String)->void:
 	elif id=="dash":
 		for offset in [-9,4]:
 			draw_polyline(PackedVector2Array([p+Vector2(-17+offset,-11),p+Vector2(-3+offset,0),p+Vector2(-17+offset,11)]),color,3,true)
+	elif id=="rime":
+		for i in 6:
+			var a:=TAU*i/6
+			draw_line(p,p+Vector2(cos(a),sin(a))*22,color,3,true)
+		draw_circle(p,4,color)
+	elif id=="storm":
+		draw_polyline(PackedVector2Array([p+Vector2(4,-23),p+Vector2(-12,0),p+Vector2(5,-2),p+Vector2(-5,23)]),color,5,true)
 	elif id=="tonic":
 		draw_rect(Rect2(p-Vector2(9,16),Vector2(18,26)),color)
 		draw_rect(Rect2(p-Vector2(5,21),Vector2(10,5)),INK)
 		_center_text(str(tonics),p+Vector2(0,29),14)
-	var label:= {"arc":"ARC","lance":"LANCE","dash":"STEP","tonic":"TONIC"}
+	var label:= {"arc":"ARC","lance":"LANCE","dash":"STEP","tonic":"TONIC","rime":"RIME","storm":"STORM"}
 	_center_text(label[id],p+Vector2(0,r+15),12,INK)
 	var remaining:float=cooldowns.get(id,0.0)
 	if remaining>0:
@@ -265,12 +302,19 @@ func _modal_background(title:String)->Rect2:
 	_button(Rect2(r.end.x-101,r.position.y+20,80,40),"CLOSE","close")
 	return r
 
+func _fit_text(value:String,pos:Vector2,sz:int,width:float,color:Color=INK)->void:
+	var font:=ThemeDB.fallback_font
+	var label:=value
+	while label.length()>1 and font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x>width:
+		label=label.left(label.length()-2)+"…"
+	_text(label,pos,sz,color)
+
 func _draw_bag()->void:
 	var r:=_modal_background("EQUIPMENT & LOOT")
 	page=clampi(page,0,maxi(0,ceili(float(state.inventory.size())/8.0)-1))
 	var left:=r.position.x+30
 	var top:=r.position.y+85
-	_text("PACK  %d / %d    CINDER DUST  %d" % [state.inventory.size(),state.CAPACITY,state.dust],Vector2(left,top),16,MUTED)
+	_text("PACK %d/%d  •  DUST %d  /  SHARDS %d  /  SIGILS %d" % [state.inventory.size(),state.CAPACITY,state.dust,state.shards,state.sigils],Vector2(left,top),14,MUTED)
 	for i in 8:
 		var index:=page*8+i
 		var row:=Rect2(left,top+14+i*52,490,46)
@@ -279,44 +323,84 @@ func _draw_bag()->void:
 			var item:Dictionary=state.inventory[index]
 			var color:Color=ITEMS.COLORS[int(item.rarity)]
 			draw_rect(Rect2(row.position+Vector2(6,6),Vector2(5,34)),color)
-			_text(item.name,row.position+Vector2(19,28),19,color)
+			_fit_text(item.name,row.position+Vector2(19,28),18,330,color)
 			_text(str(item.slot).to_upper(),row.position+Vector2(370,28),12,MUTED)
 			ui_targets.append({"rect":row,"action":"select","value":index})
-			if selection==index:
-				draw_rect(row,GOLD,false,2)
+			if selection==index: draw_rect(row,GOLD,false,2)
 		else:
 			_text("—",row.position+Vector2(20,28),14,MUTED)
 	_button(Rect2(left,top+436,90,38),"PREV","previous",null,page>0)
 	_text("PAGE %d / %d" % [page+1,maxi(1,ceili(float(state.inventory.size())/8.0))],Vector2(left+112,top+461),14,MUTED)
 	_button(Rect2(left+400,top+436,90,38),"NEXT","next",null,(page+1)*8<state.inventory.size())
 	var rx:=left+522
-	_text("EQUIPPED",Vector2(rx,top),16,GOLD)
-	var j:=0
-	for slot in ["weapon","armor","charm"]:
-		var item:Dictionary=state.equipment.get(slot,{})
-		_text(slot.to_upper(),Vector2(rx,top+28+j*31),12,MUTED)
-		_text(item.get("name","—"),Vector2(rx+104,top+28+j*31),17,ITEMS.COLORS[int(item.get("rarity",0))])
-		j+=1
-	var y:=top+134
-	if selection>=0 and selection<state.inventory.size():
-		var item:Dictionary=state.inventory[selection]
-		_text(item.name,Vector2(rx,y),24,ITEMS.COLORS[int(item.rarity)])
-		_text("%s  /  TIER %d" % [ITEMS.LABELS[int(item.rarity)].to_upper(),int(item.level)],Vector2(rx,y+25),13,MUTED)
-		var k:=0
-		for key in item.stats:
-			_text(ITEMS.format_stat(key,float(item.stats[key])),Vector2(rx,y+57+k*24),17,INK)
-			k+=1
-		_button(Rect2(rx,y+224,140,46),"EQUIP","equip")
-		_button(Rect2(rx+150,y+224,140,46),"SALVAGE","salvage")
-		_button(Rect2(rx+300,y+224,175,46),"TEMPER (5)","temper",null,state.dust>=5 and int(item.rarity)>0)
-		_text("Temper rolls new affixes at the same rarity.",Vector2(rx,y+297),14,MUTED)
+	_button(Rect2(rx,top-15,125,39),"LOADOUT","loadout")
+	_button(Rect2(rx+136,top-15,125,39),"STATS","stats")
+	if stat_view:
+		_draw_stats(Vector2(rx,top+53))
+	elif selection>=0 and selection<state.inventory.size():
+		_draw_item(state.inventory[selection],Vector2(rx,top+52),false)
+	elif equipped_slot!="" and state.equipment.has(equipped_slot):
+		_draw_item(state.equipment[equipped_slot],Vector2(rx,top+52),true)
 	else:
-		_text("Select an item to inspect it.",Vector2(rx,y+30),19,MUTED)
-		var stats:Dictionary=state.stats()
-		var k:=0
-		for key in ["power","spell_power","armor","crit_chance","attack_speed","move_speed"]:
-			_text(ITEMS.format_stat(key,float(stats[key])),Vector2(rx,y+67+k*25),18)
-			k+=1
+		_text("EQUIPPED",Vector2(rx,top+54),15,GOLD)
+		for j in ITEMS.SLOTS.size():
+			var slot:String=ITEMS.SLOTS[j]
+			var item:Dictionary=state.equipment.get(slot,{})
+			var row:=Rect2(rx,top+67+j*43,510,38)
+			draw_style_box(small_style,row)
+			_text(slot.to_upper(),row.position+Vector2(11,24),12,MUTED)
+			_fit_text(item.get("name","—"),row.position+Vector2(105,24),17,383,ITEMS.COLORS[int(item.get("rarity",0))])
+			if not item.is_empty(): ui_targets.append({"rect":row,"action":"select_equipped","value":slot})
+		_text("Tap equipment to inspect it.",Vector2(rx,top+433),14,MUTED)
+
+func _draw_item(item:Dictionary,start:Vector2,equipped:bool)->void:
+	var rx:=start.x
+	var y:=start.y
+	_fit_text(item.name,start,22,500,ITEMS.COLORS[int(item.rarity)])
+	var sides:=ITEMS.counts(item)
+	_text("%s  •  ITEM LV %d  •  %d/%d P  %d/%d S" % [ITEMS.LABELS[int(item.rarity)].to_upper(),int(item.level),sides.prefix,ITEMS.LIMITS[int(item.rarity)],sides.suffix,ITEMS.LIMITS[int(item.rarity)]],Vector2(rx,y+23),13,MUTED)
+	y+=47
+	for key in item.base_stats:
+		_fit_text("Base  "+ITEMS.format_stat(key,item.base_stats[key]),Vector2(rx,y),15,500,INK)
+		y+=21
+	for key in item.implicit:
+		_fit_text("Implicit  "+ITEMS.format_stat(key,item.implicit[key]),Vector2(rx,y),15,500,TEAL)
+		y+=21
+	for side in ["prefix","suffix"]:
+		for affix in item.affixes:
+			if affix.side!=side: continue
+			_fit_text("%s%d  %s" % ["P" if side=="prefix" else "S",affix.tier,ITEMS.format_stat(affix.stat,affix.value)],Vector2(rx,y),15,500,GOLD if side=="prefix" else Color("#9fcfe6"))
+			y+=21
+	if item.affixes.is_empty():
+		_text("No explicit modifiers.",Vector2(rx,y),15,MUTED)
+	var button_y:=start.y+283
+	if equipped:
+		_button(Rect2(rx,button_y,164,42),"UNEQUIP","unequip",ITEMS.SLOTS.find(item.slot),item.slot!="weapon" and state.inventory.size()<state.CAPACITY)
+	else:
+		_button(Rect2(rx,button_y,162,42),"EQUIP","equip")
+		_button(Rect2(rx+174,button_y,162,42),"SALVAGE","salvage")
+		_button(Rect2(rx+348,button_y,162,42),"TEMPER  5D","temper",null,state.can_craft(selection,"temper"))
+		_button(Rect2(rx,button_y+50,162,42),"INSCRIBE  3D","inscribe",null,state.can_craft(selection,"inscribe"))
+		_button(Rect2(rx+174,button_y+50,162,42),"REFINE  1S","refine",null,state.can_craft(selection,"refine"))
+		_button(Rect2(rx+348,button_y+50,162,42),"ASCEND  1G","ascend",null,state.can_craft(selection,"ascend"))
+		_fit_text("Temper rerolls • Inscribe adds • Refine rolls values • Ascend raises rarity",Vector2(rx,button_y+112),12,510,MUTED)
+		_text("D: dust   S: shard   G: sigil",Vector2(rx,button_y+132),12,MUTED)
+
+func _draw_stats(start:Vector2)->void:
+	var stats:Dictionary=state.stats()
+	_text("CHARACTER STATISTICS",start,16,GOLD)
+	var keys:=["max_health","max_focus","power","spell_power","armor","ward","accuracy","evasion","block","crit_chance","crit_multiplier","attack_speed","cast_speed","move_speed","fire_res","frost_res","storm_res","void_res","leech","life_regen","focus_regen","penetration"]
+	for i in keys.size():
+		var key:String=keys[i]
+		var point:=start+Vector2(260*(i%2),31+23*floori(i/2.0))
+		_fit_text(STATS.label(key,float(stats[key]),false),point,15,252,INK)
+	_text("ESTIMATED DAMAGE / SECOND",start+Vector2(0,303),15,GOLD)
+	var ids:=["arc","lance","rime","storm"]
+	for i in ids.size():
+		var id:String=ids[i]
+		var dps:=COMBAT.estimate(id,stats)/COMBAT.cooldown(id,stats)
+		_text("%s   %.1f" % [COMBAT.SKILLS[id].name,dps],start+Vector2(260*(i%2),330+24*floori(i/2.0)),15,INK)
+	_fit_text("Neutral target, one hit per use; excludes ailments, chains and focus limits.",start+Vector2(0,390),12,510,MUTED)
 
 func _draw_talents()->void:
 	var r:=_modal_background("DISCIPLINES   /   %d POINTS" % state.points)

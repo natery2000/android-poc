@@ -69,7 +69,7 @@ fi
 
 # The application uses a 1280x720 landscape canvas. Convert joystick coordinates
 # into the real emulator screenshot dimensions instead of hardcoding a device size.
-read -r x0 y0 x1 y1 sx sy gx gy < <(python3 - <<'PY'
+read -r x0 y0 x1 y1 sx sy gx gy fx fy tx ty < <(python3 - <<'PY'
 import struct
 with open("build/emulator-smoke/launch.png", "rb") as f:
     header = f.read(24)
@@ -79,12 +79,14 @@ assert width > height, f"Expected landscape, got {width}x{height}"
 scale = min(width / 1280, height / 720)
 left = (width - 1280 * scale) / 2
 top = (height - 720 * scale) / 2
-print(round(left + 118 * scale), round(top + 609 * scale), round(left + 150 * scale), round(top + 564 * scale), round(left + 1052 * scale), round(top + 620 * scale), round(left + 1102 * scale), round(top + 39 * scale))
+print(round(left + 118 * scale), round(top + 609 * scale), round(left + 150 * scale), round(top + 564 * scale), round(left + 1052 * scale), round(top + 620 * scale), round(left + 1102 * scale), round(top + 39 * scale), round(left + 1187 * scale), round(top + 374 * scale), round(left + 810 * scale), round(top + 136 * scale))
 PY
 )
 adb shell input tap "$sx" "$sy"
 wait_for_marker GRAVENWAKE_CAST 15
 wait_for_marker GRAVENWAKE_HIT 15
+adb shell input tap "$fx" "$fy"
+wait_for_marker "GRAVENWAKE_SKILL rime" 15
 adb shell input swipe "$x0" "$y0" "$x1" "$y1" 1000
 wait_for_marker GRAVENWAKE_MOVED 20
 sleep 2
@@ -97,7 +99,12 @@ if grep -E 'SceneShaderGLES3: Program linking failed|shader failed to compile|FA
   exit 1
 fi
 adb shell input tap "$gx" "$gy"
+wait_for_marker GRAVENWAKE_BAG 10
 sleep 1
 adb exec-out screencap -p > build/emulator-smoke/inventory.png
-echo "SMOKE_OK: installed, initialized, rendered, touch combat and movement observed"
+adb shell input tap "$tx" "$ty"
+wait_for_marker GRAVENWAKE_STATS 10
+sleep 1
+adb exec-out screencap -p > build/emulator-smoke/stats.png
+echo "SMOKE_OK: installed, initialized, rendered, touch combat, new skill, movement, gear and stats observed"
 rm -f build/emulator-smoke/live-log.txt

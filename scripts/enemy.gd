@@ -1,5 +1,10 @@
 extends CharacterBody3D
 const GEO = preload("res://scripts/geometry.gd")
+const CONDITIONS = preload("res://scripts/models/conditions.gd")
+var conditions=CONDITIONS.new()
+var defenses:Dictionary={}
+var offense:Dictionary={}
+var attack_type:="physical"
 var kind := "stalker"
 var label_name := "Cinder Stalker"
 var hp := 35.0
@@ -29,6 +34,14 @@ func configure(type: String,depth: int) -> void:
 	else:
 		label_name="Cinder Stalker"; max_hp=37*factor; attack_damage=10*factor; speed=2.8; reward=8; reach=1.65; attack_radius=1.7; tint=Color("#b75f48")
 	hp=max_hp
+	defenses={"armor":3.0*factor,"evasion":maxf(0,depth-1)*1.5}
+	offense={"accuracy":105.0+depth*2,"crit_chance":0.025,"crit_multiplier":1.4}
+	if kind=="caster":
+		attack_type="fire"
+		defenses={"fire_res":0.24,"frost_res":-0.10,"evasion":maxf(0,depth-1)*2.0}
+	elif kind=="guardian":
+		attack_type="void"
+		defenses={"armor":10.0*factor,"fire_res":0.15,"frost_res":0.15,"storm_res":0.15,"void_res":0.25,"block":0.10,"evasion":maxf(0,depth-1)}
 
 func _ready() -> void:
 	collision_layer=2
@@ -79,16 +92,16 @@ func tick(delta: float,target: Vector3,separation: Vector3) -> Dictionary:
 	velocity.y=-0.5 if is_on_floor() else maxf(-18.0,velocity.y-delta*24.0)
 	velocity.x=0; velocity.z=0
 	if windup>0:
-		windup-=delta
+		windup-=delta*conditions.move_factor()
 		telegraph.global_position=Vector3(target_pos.x,0.10,target_pos.z)
 		telegraph.visible=true
 		if windup<=0:
 			telegraph.visible=false
 			recovery=1.35 if kind=="caster" else 0.85
 			move_and_slide()
-			return {"position":target_pos,"radius":attack_radius,"damage":attack_damage}
+			return {"position":target_pos,"radius":attack_radius,"damage":attack_damage,"type":attack_type,"tags":["spell"] if kind=="caster" else ["attack"]}
 	elif recovery>0:
-		recovery-=delta
+		recovery-=delta*conditions.move_factor()
 		telegraph.visible=false
 	elif dist<reach:
 		windup=0.75 if kind=="guardian" else 0.58
@@ -97,7 +110,7 @@ func tick(delta: float,target: Vector3,separation: Vector3) -> Dictionary:
 		telegraph.global_position=Vector3(target_pos.x,0.1,target_pos.z)
 	elif dist<trigger_dist:
 		var move:= (dir.normalized() + separation*0.65).normalized()
-		velocity.x=move.x*speed; velocity.z=move.z*speed
+		velocity.x=move.x*speed*conditions.move_factor(); velocity.z=move.z*speed*conditions.move_factor()
 		if dist>0.1:
 			visual.rotation.y=atan2(-dir.x,-dir.z)
 	move_and_slide()

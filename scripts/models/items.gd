@@ -1,90 +1,270 @@
 extends RefCounted
-
-# Original item bases and affix pools. All values are generated from an explicit RNG.
+const STATS = preload("res://scripts/models/stats.gd")
+const SLOTS := ["weapon","offhand","head","armor","hands","feet","charm","ring"]
 const BASES := [
-	{"id":"iron_edge","name":"Iron Edge","slot":"weapon","stats":{"power":12.0,"attack_speed":0.04}},
-	{"id":"ash_sabre","name":"Ash Sabre","slot":"weapon","stats":{"power":10.0,"crit_chance":0.045}},
-	{"id":"rift_staff","name":"Rift Staff","slot":"weapon","stats":{"power":8.0,"spell_power":6.0}},
-	{"id":"bulwark","name":"Bulwark Coat","slot":"armor","stats":{"armor":9.0,"max_health":12.0}},
-	{"id":"veilcoat","name":"Veilcoat","slot":"armor","stats":{"armor":4.0,"max_focus":15.0}},
-	{"id":"amber_seal","name":"Amber Seal","slot":"charm","stats":{"max_focus":9.0,"power":2.0}},
-	{"id":"bone_talisman","name":"Carved Talisman","slot":"charm","stats":{"max_health":9.0,"crit_chance":0.025}},
+	{"id":"iron_edge","name":"Iron Edge","slot":"weapon","stats":{"power":12,"attack_speed":0.04},"implicit":{}},
+	{"id":"ash_sabre","name":"Ash Sabre","slot":"weapon","stats":{"power":10,"crit_chance":0.045},"implicit":{}},
+	{"id":"rift_staff","name":"Rift Staff","slot":"weapon","stats":{"power":8,"spell_power":6},"implicit":{}},
+	{"id":"bulwark","name":"Bulwark Coat","slot":"armor","stats":{"armor":9,"max_health":12},"implicit":{}},
+	{"id":"veilcoat","name":"Veilcoat","slot":"armor","stats":{"armor":4,"max_focus":15},"implicit":{}},
+	{"id":"amber_seal","name":"Amber Seal","slot":"charm","stats":{"max_focus":9,"power":2},"implicit":{}},
+	{"id":"bone_talisman","name":"Carved Talisman","slot":"charm","stats":{"max_health":9,"crit_chance":0.025},"implicit":{}},
+	{"id":"frost_crown","name":"Rime Crown","slot":"head","stats":{"ward":9},"implicit":{"frost_res":0.08}},
+	{"id":"forged_helm","name":"Forged Helm","slot":"head","stats":{"armor":7},"implicit":{"max_health":6}},
+	{"id":"silk_grips","name":"Veil Grips","slot":"hands","stats":{"cast_speed":0.08},"implicit":{"spell_power":2}},
+	{"id":"iron_gauntlets","name":"Iron Gauntlets","slot":"hands","stats":{"armor":5},"implicit":{"attack_speed":0.06}},
+	{"id":"trail_boots","name":"Trail Boots","slot":"feet","stats":{"evasion":9},"implicit":{"move_speed":0.35}},
+	{"id":"stone_treads","name":"Stone Treads","slot":"feet","stats":{"armor":6},"implicit":{"fire_res":0.06}},
+	{"id":"spark_band","name":"Spark Band","slot":"ring","stats":{"storm_flat":2},"implicit":{"storm_res":0.08}},
+	{"id":"blood_band","name":"Blood Band","slot":"ring","stats":{"power":3},"implicit":{"life_regen":0.5}},
+	{"id":"bastion","name":"Bastion Guard","slot":"offhand","stats":{"armor":9},"implicit":{"block":0.08}},
+	{"id":"mirror","name":"Hollow Mirror","slot":"offhand","stats":{"ward":12},"implicit":{"spell_power":3}},
+	{"id":"void_blade","name":"Void Blade","slot":"weapon","stats":{"power":9,"void_flat":5},"implicit":{"penetration":0.04}},
+	{"id":"rime_rod","name":"Rime Rod","slot":"weapon","stats":{"power":7,"spell_power":7},"implicit":{"frost_flat":3}},
 ]
 const AFFIXES := [
-	{"id":"force","name":"Keen","stat":"power","min":2.0,"max":5.0},
-	{"id":"life","name":"Vital","stat":"max_health","min":5.0,"max":12.0},
-	{"id":"focus","name":"Lucid","stat":"max_focus","min":5.0,"max":11.0},
-	{"id":"ward","name":"Steadfast","stat":"armor","min":3.0,"max":7.0},
-	{"id":"precision","name":"Accurate","stat":"crit_chance","min":0.018,"max":0.05},
-	{"id":"haste","name":"Swift","stat":"attack_speed","min":0.05,"max":0.11},
-	{"id":"spell","name":"Arcane","stat":"spell_power","min":3.0,"max":7.0},
-	{"id":"stride","name":"Wandering","stat":"move_speed","min":0.15,"max":0.48},
+	{"id":"force","name":"Keen","stat":"power","min":2,"max":5,"side":"prefix","group":"power","level":1,"weight":100,"slots":["*"]},
+	{"id":"life","name":"Vital","stat":"max_health","min":5,"max":12,"side":"prefix","group":"life","level":1,"weight":110,"slots":["*"]},
+	{"id":"focus","name":"Lucid","stat":"max_focus","min":5,"max":11,"side":"prefix","group":"focus","level":1,"weight":90,"slots":["*"]},
+	{"id":"ward","name":"Steadfast","stat":"armor","min":3,"max":7,"side":"prefix","group":"armor","level":1,"weight":100,"slots":["*"]},
+	{"id":"precision","name":"Accurate","stat":"crit_chance","min":0.018,"max":0.05,"side":"suffix","group":"crit","level":1,"weight":90,"slots":["*"]},
+	{"id":"haste","name":"Swift","stat":"attack_speed","min":0.05,"max":0.11,"side":"suffix","group":"attack_speed","level":1,"weight":90,"slots":["*"]},
+	{"id":"spell","name":"Arcane","stat":"spell_power","min":3,"max":7,"side":"prefix","group":"spell_power","level":1,"weight":90,"slots":["*"]},
+	{"id":"stride","name":"Wandering","stat":"move_speed","min":0.15,"max":0.48,"side":"suffix","group":"move_speed","level":1,"weight":70,"slots":["*"]},
+	{"id":"forged","name":"Severe","stat":"physical_flat","min":2,"max":6,"side":"prefix","group":"flat_physical","level":1,"weight":100,"slots":["weapon","offhand","hands","ring"]},
+	{"id":"flame","name":"Searing","stat":"fire_flat","min":2,"max":6,"side":"prefix","group":"flat_fire","level":1,"weight":95,"slots":["weapon","charm","ring","hands"]},
+	{"id":"winter","name":"Glacial","stat":"frost_flat","min":2,"max":6,"side":"prefix","group":"flat_frost","level":1,"weight":95,"slots":["weapon","charm","ring","hands"]},
+	{"id":"thunder","name":"Crackling","stat":"storm_flat","min":2,"max":6,"side":"prefix","group":"flat_storm","level":1,"weight":95,"slots":["weapon","charm","ring","hands"]},
+	{"id":"abyss","name":"Abyssal","stat":"void_flat","min":2,"max":5,"side":"prefix","group":"flat_void","level":3,"weight":70,"slots":["weapon","charm","ring","offhand"]},
+	{"id":"shell","name":"Veiled","stat":"ward","min":7,"max":15,"side":"prefix","group":"ward","level":1,"weight":100,"slots":["armor","head","offhand","hands","feet"]},
+	{"id":"vigor","name":"Vigorous","stat":"health_inc","min":0.05,"max":0.12,"side":"prefix","group":"health_inc","level":4,"weight":75,"slots":["armor","head","ring","charm"]},
+	{"id":"devastate","name":"Ravaging","stat":"damage_inc","min":0.09,"max":0.2,"side":"prefix","group":"damage_inc","level":3,"weight":75,"slots":["weapon","charm","ring"]},
+	{"id":"brutal","name":"Brutal","stat":"attack_inc","min":0.1,"max":0.23,"side":"prefix","group":"special_damage","level":1,"weight":85,"slots":["weapon","hands","ring","offhand"]},
+	{"id":"sorcery","name":"Runic","stat":"spell_inc","min":0.1,"max":0.23,"side":"prefix","group":"special_damage","level":1,"weight":85,"slots":["weapon","hands","charm","offhand"]},
+	{"id":"inferno","name":"Infernal","stat":"fire_inc","min":0.1,"max":0.22,"side":"prefix","group":"element_inc","level":2,"weight":80,"slots":["weapon","charm","ring"]},
+	{"id":"rime","name":"Rimed","stat":"frost_inc","min":0.1,"max":0.22,"side":"prefix","group":"element_inc","level":2,"weight":80,"slots":["weapon","charm","ring"]},
+	{"id":"tempest","name":"Tempestuous","stat":"storm_inc","min":0.1,"max":0.22,"side":"prefix","group":"element_inc","level":2,"weight":80,"slots":["weapon","charm","ring"]},
+	{"id":"null","name":"Nullbound","stat":"void_inc","min":0.1,"max":0.22,"side":"prefix","group":"element_inc","level":3,"weight":65,"slots":["weapon","charm","ring"]},
+	{"id":"pierce","name":"Piercing","stat":"penetration","min":0.025,"max":0.08,"side":"suffix","group":"penetration","level":4,"weight":65,"slots":["weapon","ring","charm"]},
+	{"id":"casting","name":"Quickened","stat":"cast_speed","min":0.06,"max":0.13,"side":"suffix","group":"cast_speed","level":1,"weight":90,"slots":["*"]},
+	{"id":"flameguard","name":"Emberproof","stat":"fire_res","min":0.08,"max":0.18,"side":"suffix","group":"fire_res","level":1,"weight":100,"slots":["*"]},
+	{"id":"iceguard","name":"Winterproof","stat":"frost_res","min":0.08,"max":0.18,"side":"suffix","group":"frost_res","level":1,"weight":100,"slots":["*"]},
+	{"id":"stormguard","name":"Grounded","stat":"storm_res","min":0.08,"max":0.18,"side":"suffix","group":"storm_res","level":1,"weight":100,"slots":["*"]},
+	{"id":"voidguard","name":"Unyielding","stat":"void_res","min":0.07,"max":0.15,"side":"suffix","group":"void_res","level":2,"weight":85,"slots":["*"]},
+	{"id":"sight","name":"True","stat":"accuracy","min":12,"max":27,"side":"suffix","group":"accuracy","level":1,"weight":90,"slots":["weapon","hands","head","ring"]},
+	{"id":"shadow","name":"Elusive","stat":"evasion","min":8,"max":19,"side":"suffix","group":"evasion","level":1,"weight":90,"slots":["armor","feet","head","hands","charm"]},
+	{"id":"parry","name":"Deflecting","stat":"block","min":0.035,"max":0.08,"side":"suffix","group":"block","level":2,"weight":70,"slots":["offhand","armor","weapon"]},
+	{"id":"siphon","name":"Leeching","stat":"leech","min":0.025,"max":0.065,"side":"suffix","group":"leech","level":3,"weight":70,"slots":["weapon","ring","charm","hands"]},
+	{"id":"mending","name":"Renewing","stat":"life_regen","min":0.6,"max":1.5,"side":"suffix","group":"regen","level":1,"weight":85,"slots":["armor","ring","head","charm"]},
+	{"id":"insight","name":"Meditative","stat":"focus_regen","min":0.7,"max":1.7,"side":"suffix","group":"focus_regen","level":1,"weight":85,"slots":["head","charm","ring","offhand"]},
+	{"id":"ruin","name":"Ruinous","stat":"crit_multiplier","min":0.12,"max":0.33,"side":"suffix","group":"crit_multi","level":3,"weight":70,"slots":["weapon","ring","charm"]},
+	{"id":"affliction","name":"Afflicting","stat":"ailment_chance","min":0.07,"max":0.18,"side":"suffix","group":"ailment_chance","level":2,"weight":80,"slots":["weapon","hands","charm","ring"]},
+	{"id":"festering","name":"Festering","stat":"ailment_inc","min":0.1,"max":0.26,"side":"prefix","group":"ailment_inc","level":3,"weight":70,"slots":["weapon","charm","ring"]},
+	{"id":"aegis","name":"Aegis","stat":"ward_inc","min":0.1,"max":0.24,"side":"prefix","group":"ward_inc","level":4,"weight":65,"slots":["armor","offhand","head"]},
 ]
 const LABELS := ["Common","Fine","Rare","Mythic"]
 const COLORS := [Color("#d3d3c6"),Color("#84cde9"),Color("#e9c17b"),Color("#e494d1")]
-const STAT_LABELS := {"power":"Power","armor":"Armor","max_health":"Health","max_focus":"Focus","crit_chance":"Crit chance","attack_speed":"Attack speed","spell_power":"Spell power","move_speed":"Move speed"}
+const LIMITS := [0,1,3,3]
+const TIER_WEIGHTS := [100,65,40,24,14]
+const STAT_LABELS = STATS.LABELS
+const CRAFTS := {
+	"temper":{"currency":"dust","cost":5,"label":"Temper"},
+	"inscribe":{"currency":"dust","cost":3,"label":"Inscribe"},
+	"refine":{"currency":"shards","cost":1,"label":"Refine"},
+	"ascend":{"currency":"sigils","cost":1,"label":"Ascend"},
+}
 
-static func base_by_id(id: String) -> Dictionary:
+static func base_by_id(id:String)->Dictionary:
 	for base in BASES:
-		if base.id == id:
-			return base
+		if base.id==id: return base
 	return {}
 
-static func rarity_for(rng: RandomNumberGenerator, depth: int) -> int:
-	var chance := rng.randf()
-	var mythic := minf(0.025 + depth * 0.006, 0.12)
-	if chance < mythic:
-		return 3
-	if chance < mythic + 0.20:
-		return 2
-	if chance < 0.64:
-		return 1
+static func affix_by_id(id:String)->Dictionary:
+	for def in AFFIXES:
+		if def.id==id: return def
+	return {}
+
+static func rarity_for(rng:RandomNumberGenerator,depth:int)->int:
+	var chance:=rng.randf()
+	var mythic:=minf(0.025+depth*0.006,0.12)
+	if chance<mythic: return 3
+	if chance<mythic+0.20: return 2
+	if chance<0.64: return 1
 	return 0
 
-static func roll(rng: RandomNumberGenerator, depth: int, forced_rarity := -1, forced_base := "") -> Dictionary:
-	var tier := maxi(1, depth)
-	var base: Dictionary = base_by_id(forced_base)
-	if base.is_empty():
-		base = BASES[rng.randi_range(0, BASES.size()-1)]
-	var rarity := rarity_for(rng, tier) if forced_rarity < 0 else clampi(forced_rarity, 0, 3)
-	var stats: Dictionary = {}
-	for key in base.stats:
-		stats[key] = float(base.stats[key]) * (1.0 + 0.10 * (tier - 1))
-	var affixes: Array = []
-	var pool: Array = AFFIXES.duplicate()
-	for n in rarity:
-		var index := rng.randi_range(0, pool.size()-1)
-		var def: Dictionary = pool.pop_at(index)
-		var quality := mini(5, 1 + floori(float(tier-1) / 3.0))
-		var value := rng.randf_range(float(def.min), float(def.max)) * (1.0 + 0.16 * (quality-1))
-		value = snappedf(value, 0.001)
-		affixes.append({"id":def.id,"name":def.name,"stat":def.stat,"tier":quality,"value":value})
-		stats[def.stat] = float(stats.get(def.stat, 0.0)) + value
-	var title: String = base.name
-	if rarity > 0:
-		title = str(affixes[0].name) + " " + title
-	return {"id":str(rng.randi())+"-"+str(rng.randi()),"base_id":base.id,"name":title,"slot":base.slot,"rarity":rarity,"level":tier,"stats":stats,"affixes":affixes}
+static func max_tier(level:int)->int:
+	return mini(5,1+floori(float(maxi(1,level)-1)/3.0))
 
-static func format_stat(key: String, value: float) -> String:
-	var label: String = STAT_LABELS.get(key, key)
-	if key == "crit_chance" or key == "attack_speed":
-		return "+%.1f%% %s" % [value*100.0, label]
-	return "+%.1f %s" % [value, label]
+static func bounds(def:Dictionary,tier:int)->Vector2:
+	var scale:=1.0+0.16*(tier-1)
+	return Vector2(float(def.min)*scale,float(def.max)*scale)
 
-static func valid(item: Variant) -> bool:
-	if not item is Dictionary:
-		return false
-	for key in ["id","base_id","name","slot","rarity","level","stats","affixes"]:
-		if not item.has(key):
-			return false
-	if not (item.id is String and item.base_id is String and item.name is String and item.slot is String and item.stats is Dictionary and item.affixes is Array):
-		return false
-	var base := base_by_id(item.base_id)
-	if base.is_empty() or item.slot != base.slot or int(item.rarity) < 0 or int(item.rarity) > 3 or int(item.level) < 1:
-		return false
-	for key in item.stats:
-		if not STAT_LABELS.has(key) or not (item.stats[key] is int or item.stats[key] is float):
-			return false
-		if float(item.stats[key]) < 0 or float(item.stats[key]) > 100000.0:
-			return false
+static func _tier(rng:RandomNumberGenerator,level:int)->int:
+	var cap:=max_tier(level)
+	var total:=0
+	for i in cap: total+=TIER_WEIGHTS[i]
+	var roll:=rng.randi_range(1,total)
+	for i in cap:
+		roll-=TIER_WEIGHTS[i]
+		if roll<=0: return i+1
+	return cap
+
+static func counts(item:Dictionary)->Dictionary:
+	var sides:Dictionary={"prefix":0,"suffix":0}
+	for affix in item.affixes:
+		sides[affix.side]+=1
+	return sides
+
+static func eligible(item:Dictionary)->Array[Dictionary]:
+	var result:Array[Dictionary]=[]
+	var sides:=counts(item)
+	var limit:int=LIMITS[int(item.rarity)]
+	var groups:Dictionary={}
+	for affix in item.affixes: groups[affix.group]=true
+	for def in AFFIXES:
+		if sides[def.side]>=limit or groups.has(def.group) or int(item.level)<int(def.level): continue
+		if "*" not in def.slots and item.slot not in def.slots: continue
+		result.append(def)
+	return result
+
+static func _roll_affix(rng:RandomNumberGenerator,def:Dictionary,level:int)->Dictionary:
+	var tier:=_tier(rng,level)
+	var range_value:=bounds(def,tier)
+	return {"id":def.id,"name":def.name,"stat":def.stat,"side":def.side,"group":def.group,"tier":tier,"value":snappedf(rng.randf_range(range_value.x,range_value.y),0.001)}
+
+static func _append_affix(item:Dictionary,rng:RandomNumberGenerator)->bool:
+	var pool:=eligible(item)
+	if pool.is_empty(): return false
+	var total:=0
+	for def in pool: total+=int(def.weight)
+	var selection:=rng.randi_range(1,total)
+	for def in pool:
+		selection-=int(def.weight)
+		if selection<=0:
+			item.affixes.append(_roll_affix(rng,def,int(item.level)))
+			return true
+	return false
+
+static func _target_count(rarity:int,rng:RandomNumberGenerator)->int:
+	match rarity:
+		0: return 0
+		1: return rng.randi_range(1,2)
+		2: return rng.randi_range(3,5)
+		_: return 6
+
+static func _base_stats(base:Dictionary,level:int)->Dictionary:
+	var stats:Dictionary={}
+	for key in base.stats: stats[key]=float(base.stats[key])*(1.0+0.10*(level-1))
+	return stats
+
+static func rebuild(item:Dictionary)->Dictionary:
+	var base:=base_by_id(item.base_id)
+	item.base_stats=_base_stats(base,int(item.level))
+	item.implicit=base.implicit.duplicate(true)
+	item.stats=item.base_stats.duplicate()
+	STATS.add(item.stats,item.implicit)
+	for affix in item.affixes:
+		STATS.add(item.stats,{affix.stat:affix.value})
+	item.name=base.name if item.affixes.is_empty() else str(item.affixes[0].name)+" "+str(base.name)
+	return item
+
+static func roll(rng:RandomNumberGenerator,depth:int,forced_rarity:=-1,forced_base:="")->Dictionary:
+	var level:=clampi(depth,1,500)
+	var base:=base_by_id(forced_base)
+	if base.is_empty(): base=BASES[rng.randi_range(0,BASES.size()-1)]
+	var rarity:=rarity_for(rng,level) if forced_rarity<0 else clampi(forced_rarity,0,3)
+	var item:Dictionary={"schema":2,"id":str(rng.randi())+"-"+str(rng.randi()),"base_id":base.id,"slot":base.slot,"rarity":rarity,"level":level,"affixes":[]}
+	for i in _target_count(rarity,rng):
+		if not _append_affix(item,rng): break
+	return rebuild(item)
+
+static func craft_possible(item:Dictionary,action:String)->bool:
+	match action:
+		"temper": return int(item.rarity)>0
+		"inscribe": return not eligible(item).is_empty()
+		"refine": return not item.affixes.is_empty()
+		"ascend": return int(item.rarity)<3
+	return false
+
+static func craft(item:Dictionary,action:String,rng:RandomNumberGenerator)->Dictionary:
+	if not valid(item) or not craft_possible(item,action): return {}
+	var result:=item.duplicate(true)
+	match action:
+		"temper":
+			result.affixes.clear()
+			for i in _target_count(int(result.rarity),rng):
+				if not _append_affix(result,rng): break
+		"inscribe":
+			if not _append_affix(result,rng): return {}
+		"refine":
+			for affix in result.affixes:
+				var range_value:=bounds(affix_by_id(affix.id),int(affix.tier))
+				affix.value=snappedf(rng.randf_range(range_value.x,range_value.y),0.001)
+		"ascend":
+			result.rarity+=1
+			var desired:=_target_count(int(result.rarity),rng)
+			while result.affixes.size()<desired:
+				if not _append_affix(result,rng): break
+		_: return {}
+	return rebuild(result)
+
+static func format_stat(key:String,value:float)->String:
+	return STATS.label(key,value)
+
+static func _int_in_range(value:Variant,low:int,high:int)->bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value)) and int(value)>=low and int(value)<=high
+
+static func _same_values(a:Variant,b:Dictionary)->bool:
+	if not a is Dictionary or a.size()!=b.size() or not STATS.valid_values(a): return false
+	for key in b:
+		if not a.has(key) or absf(float(a[key])-float(b[key]))>0.00001: return false
 	return true
+
+static func valid(item:Variant)->bool:
+	if not item is Dictionary: return false
+	for key in ["schema","id","base_id","name","slot","rarity","level","stats","base_stats","implicit","affixes"]:
+		if not item.has(key): return false
+	if item.schema!=2 or not (item.id is String and item.base_id is String and item.name is String and item.slot is String and item.affixes is Array): return false
+	if item.id.is_empty() or item.id.length()>80 or not _int_in_range(item.rarity,0,3) or not _int_in_range(item.level,1,500): return false
+	var base:=base_by_id(item.base_id)
+	if base.is_empty() or item.slot!=base.slot: return false
+	var limit:int=LIMITS[int(item.rarity)]
+	if item.affixes.size()>limit*2: return false
+	var sides:Dictionary={"prefix":0,"suffix":0}
+	var groups:Dictionary={}
+	for affix in item.affixes:
+		if not affix is Dictionary: return false
+		for key in ["id","name","stat","side","group","tier","value"]:
+			if not affix.has(key): return false
+		if not affix.id is String: return false
+		var def:=affix_by_id(affix.id)
+		if def.is_empty() or affix.name!=def.name or affix.stat!=def.stat or affix.side!=def.side or affix.group!=def.group: return false
+		if groups.has(def.group) or int(item.level)<int(def.level) or ("*" not in def.slots and item.slot not in def.slots): return false
+		if not _int_in_range(affix.tier,1,max_tier(int(item.level))) or not (affix.value is float or affix.value is int) or not is_finite(float(affix.value)): return false
+		var range_value:=bounds(def,int(affix.tier))
+		if float(affix.value)<range_value.x-0.001 or float(affix.value)>range_value.y+0.001: return false
+		sides[def.side]+=1
+		if sides[def.side]>limit: return false
+		groups[def.group]=true
+	var expected:=rebuild(item.duplicate(true))
+	return _same_values(item.stats,expected.stats) and _same_values(item.base_stats,expected.base_stats) and _same_values(item.implicit,expected.implicit) and item.name==expected.name
+
+# v1 used the first eight affix definitions with identical ranges/tier scaling,
+# all slots eligible. Preserve roll, base, ID, level and rarity exactly.
+static func migrate(item:Variant)->Dictionary:
+	if valid(item): return item.duplicate(true)
+	if not item is Dictionary or item.has("schema"): return {}
+	for key in ["id","base_id","name","slot","rarity","level","stats","affixes"]:
+		if not item.has(key): return {}
+	if not (item.id is String and item.base_id is String and item.slot is String and item.affixes is Array): return {}
+	if not _int_in_range(item.rarity,0,3) or not _int_in_range(item.level,1,500): return {}
+	var base:=base_by_id(item.base_id)
+	if base.is_empty() or item.slot!=base.slot or item.affixes.size()!=int(item.rarity): return {}
+	var next:Dictionary={"schema":2,"id":item.id,"base_id":item.base_id,"slot":item.slot,"rarity":int(item.rarity),"level":int(item.level),"affixes":[]}
+	for old in item.affixes:
+		if not old is Dictionary or not old.get("id") is String or not old.has("tier") or not old.has("value"): return {}
+		var def:=affix_by_id(old.id)
+		if def.is_empty() or old.id not in ["force","life","focus","ward","precision","haste","spell","stride"]: return {}
+		next.affixes.append({"id":def.id,"name":def.name,"stat":def.stat,"side":def.side,"group":def.group,"tier":old.tier,"value":old.value})
+	next=rebuild(next)
+	return next if valid(next) else {}

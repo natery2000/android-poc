@@ -7,7 +7,12 @@ const HUD = preload("res://scripts/hud.gd")
 const CHARACTER = preload("res://scripts/models/character.gd")
 const ITEMS = preload("res://scripts/models/items.gd")
 const COMBAT = preload("res://scripts/models/combat.gd")
-const SAVE_PATH := "user://gravenwake-v1.json"
+const SAVE_PATH := "user://gravenwake-v1.json" # Same path so schema-1 saves migrate in place.
+const CONDITIONS = preload("res://scripts/models/conditions.gd")
+signal hit_resolved(event:Dictionary)
+var player_conditions=CONDITIONS.new()
+var ward:=0.0
+var ward_delay:=0.0
 
 var state = CHARACTER.new()
 var rng := RandomNumberGenerator.new()
@@ -113,6 +118,9 @@ func _build_zone() -> void:
 	stats=state.stats()
 	hp=stats.max_health
 	focus=stats.max_focus
+	ward=stats.ward
+	ward_delay=0.0
+	player_conditions.active.clear()
 	hero.move_speed=stats.move_speed
 	tonics=3
 	hud.modal=""
@@ -152,14 +160,21 @@ func _physics_process(delta:float) -> void:
 		var stick:=Vector2(Input.get_joy_axis(pad,JOY_AXIS_LEFT_X),Input.get_joy_axis(pad,JOY_AXIS_LEFT_Y))
 		if stick.length()>0.17: direction+=stick
 	hero.move_input=(direction+hud.steer).limit_length()
+	hero.move_speed=stats.move_speed*player_conditions.move_factor()
 	if not movement_logged and _distance(hero.position,WORLD.START)>0.75:
 		movement_logged=true
 		if OS.is_debug_build(): print("GRAVENWAKE_MOVED")
 	for id in cooldowns:
 		cooldowns[id]=maxf(0,float(cooldowns[id])-delta)
-	focus=minf(stats.max_focus,focus+delta*6.0)
+	focus=minf(stats.max_focus,focus+delta*float(stats.focus_regen))
+	var dot:float=player_conditions.tick(delta)
+	if dot>0: _apply_player_damage(dot)
+	if hp<=0: return
+	hp=minf(stats.max_health,hp+delta*float(stats.life_regen))
+	ward_delay=maxf(0,ward_delay-delta)
+	if ward_delay<=0: ward=minf(stats.ward,ward+float(stats.ward)*delta*0.32)
 	for id in COMBAT.SKILLS:
-		var key:int={"arc":KEY_1,"lance":KEY_2,"dash":KEY_SPACE,"tonic":KEY_Q}[id]
+		var key:int={"arc":KEY_1,"lance":KEY_2,"rime":KEY_3,"storm":KEY_4,"dash":KEY_SPACE,"tonic":KEY_Q}[id]
 		if hud.is_held(id) or Input.is_physical_key_pressed(key):
 			_cast(id)
 	_update_projectiles(delta)
@@ -216,7 +231,7 @@ func _cast(id:String) -> void:
 		var tail:=GEO.box(node,Vector3(0.13,0.13,0.82),bolt_material,Vector3(0,0,0.38))
 		node.rotation.y=atan2(-direction.x,-direction.z)
 		tail.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		projectiles.append({"node":node,"direction":direction,"remaining":1.25})
+		projectiles.append({"node":node,"direction":direction,"remaining":1.25,"source":stats.duplicate(true),"packet":COMBAT.packet(id,stats)})
 	elif id=="dash":
 		if hero.move_input.length()>0.15:
 			direction=Vector3(hero.move_input.x,0,hero.move_input.y).normalized()
@@ -225,10 +240,34 @@ func _cast(id:String) -> void:
 		for enemy in enemies.duplicate():
 			if _distance(hero.position,enemy.position)<2.1:
 				_hit(enemy,id)
+	elif id=="rime":
+		hero.strike(direction)
+		_pulse(hero.position,float(skill.range),Color("#94d6ef"))
+		for enemy in enemies.duplicate():
+			if _distance(hero.position,enemy.position)<=float(skill.range):
+				_hit(enemy,id)
+	elif id=="storm":
+		hero.strike(direction)
+		var visited:Array=[]
+		var origin:Vector3=hero.position
+		for i in 3:
+			var closest:Variant=null
+			var limit:float=float(skill.range) if i==0 else 5.0
+			for enemy in enemies:
+				var distance:=_distance(origin,enemy.position)
+				if enemy not in visited and distance<=limit:
+					closest=enemy
+					limit=distance
+			if closest==null: break
+			visited.append(closest)
+			_beam(origin,closest.position)
+			origin=closest.position
+			_hit(closest,id,pow(0.88,i))
 	else:
 		tonics-=1
 		hp=minf(stats.max_health,hp+stats.max_health*0.45)
 		_pulse(hero.position,1.8,Color("#83d8cd"))
+	if OS.is_debug_build() and id in ["rime","storm"]: print("GRAVENWAKE_SKILL ",id)
 	if not cast_logged:
 		cast_logged=true
 		if OS.is_debug_build(): print("GRAVENWAKE_CAST")
@@ -242,7 +281,7 @@ func _update_projectiles(delta:float) -> void:
 		var consumed:=false
 		for enemy in enemies.duplicate():
 			if _distance(node.position,enemy.position)<0.9:
-				_hit(enemy,"lance")
+				_hit(enemy,"lance",1.0,p.source,p.packet)
 				consumed=true
 				break
 		if consumed or p.remaining<=0 or absf(node.position.x)>WORLD.HALF_X or absf(node.position.z)>WORLD.HALF_Z:
@@ -252,6 +291,11 @@ func _update_projectiles(delta:float) -> void:
 func _update_enemies(delta:float) -> void:
 	for enemy in enemies.duplicate():
 		if hp<=0: break
+		if not enemy.active: continue
+		var dot:float=enemy.conditions.tick(delta)
+		if dot>0 and enemy.damage(dot):
+			_kill(enemy)
+			continue
 		var separation:=Vector3.ZERO
 		for other in enemies:
 			if other==enemy: continue
@@ -260,11 +304,26 @@ func _update_enemies(delta:float) -> void:
 				separation+=_flat_dir(other.position,enemy.position)*(1.2-dist)
 		var strike:Dictionary=enemy.tick(delta,hero.position,separation)
 		if not strike.is_empty() and hero.dash_time<=0 and _distance(hero.position,strike.position)<float(strike.radius):
-			_damage_player(float(strike.damage))
+			_damage_player(float(strike.damage),str(strike.type),enemy.offense,strike.tags)
 			_pulse(strike.position,float(strike.radius),Color("#e47759"))
 
-func _damage_player(amount:float) -> void:
-	hp=maxf(0,hp-COMBAT.mitigate(amount,stats.armor))
+func _damage_player(amount:float,type:="physical",source:Dictionary={},tags:Array=["attack"])->void:
+	var target:=stats.duplicate()
+	target.damage_taken_inc=player_conditions.damage_taken()
+	var result:=COMBAT.resolve({type:amount},source,target,tags,rng,not source.is_empty())
+	hit_resolved.emit({"source":"enemy","target":"player","result":result,"skill":"enemy_attack"})
+	if result.missed: return
+	if result.amount>0 and not source.is_empty():
+		var applied:Array[String]=player_conditions.apply_hit(result,0.18,0.0,rng)
+		for id in applied: hud.note(CONDITIONS.LABELS[id]+" inflicted")
+	_apply_player_damage(result.amount)
+
+func _apply_player_damage(amount:float)->void:
+	if amount<=0 or hp<=0: return
+	ward_delay=3.0
+	var absorbed:=minf(ward,amount)
+	ward-=absorbed
+	hp=maxf(0,hp-maxf(0,amount-absorbed))
 	hud.hit_flash=0.65
 	if hp<=0:
 		hero.move_input=Vector2.ZERO
@@ -272,20 +331,47 @@ func _damage_player(amount:float) -> void:
 		hud.modal="death"
 		_save()
 
-func _hit(enemy,id:String) -> void:
+func _hit(enemy,id:String,factor:=1.0,source:Dictionary={},snapshot:Dictionary={})->void:
 	if not is_instance_valid(enemy) or not enemy.active: return
-	var result:=COMBAT.outgoing(id,stats,rng)
+	var attacker:Dictionary=stats if source.is_empty() else source
+	var components:Dictionary=COMBAT.packet(id,attacker) if snapshot.is_empty() else snapshot.duplicate()
+	for type in components: components[type]*=factor
+	var defense:Dictionary=enemy.defenses.duplicate()
+	defense.damage_taken_inc=enemy.conditions.damage_taken()
+	var result:=COMBAT.resolve(components,attacker,defense,COMBAT.SKILLS[id].tags,rng)
+	hit_resolved.emit({"source":"player","target":enemy.label_name,"result":result,"skill":id})
+	if result.missed:
+		_float_text(enemy.position+Vector3(0,2.1,0),"MISS",Color("#b9b9b9"))
+		return
+	if result.amount<=0: return
+	var dealt:float=minf(float(enemy.hp),result.amount)
 	var died:bool=enemy.damage(result.amount)
-	_float_text(enemy.position+Vector3(0,2.1,0),str(roundi(result.amount)),Color("#ffd29c") if result.critical else Color("#dddcd4"))
+	hp=minf(stats.max_health,hp+dealt*float(attacker.get("leech",0)))
+	var damage_label: String=str(roundi(result.amount))
+	if result.blocked: damage_label+=" BLOCK"
+	_float_text(enemy.position+Vector3(0,2.1,0),damage_label,Color("#ffd29c") if result.critical else Color("#dddcd4"))
 	if not hit_logged:
 		hit_logged=true
 		if OS.is_debug_build(): print("GRAVENWAKE_HIT")
-	if not died: return
+	if died:
+		_kill(enemy)
+	else:
+		var applied:Array[String]=enemy.conditions.apply_hit(result,float(COMBAT.SKILLS[id].ailment)+float(attacker.get("ailment_chance",0)),float(attacker.get("ailment_inc",0)),rng)
+		for condition in applied:
+			_float_text(enemy.position+Vector3(0,2.7,0),CONDITIONS.LABELS[condition],CONDITIONS.COLORS[condition])
+
+func _kill(enemy)->void:
+	if enemy not in enemies: return
 	kills+=1
 	var position:Vector3=enemy.position
 	var boss:bool=enemy.kind=="guardian"
 	var levels:int=state.award_xp(enemy.reward+state.depth-1)
 	state.dust+=2 if boss else 1
+	if boss:
+		state.shards+=2
+		state.sigils+=1
+	elif kills%5==0:
+		state.shards+=1
 	if levels>0:
 		_recalculate(true)
 		hud.note("Level %d — talent point earned" % state.level)
@@ -293,7 +379,7 @@ func _hit(enemy,id:String) -> void:
 		tonics=mini(3,tonics+1)
 	if boss or kills==1 or rng.randf()<0.65:
 		var rarity: int=2 if boss else (1 if kills==1 else -1)
-		_spawn_drop(ITEMS.roll(rng,state.depth,rarity),position)
+		_spawn_drop(ITEMS.roll(rng,mini(500,state.depth+int(state.level/3.0)),rarity),position)
 	enemies.erase(enemy)
 	enemy.queue_free()
 	if enemies.is_empty():
@@ -338,6 +424,18 @@ func _pulse(position:Vector3,radius:float,color:Color) -> void:
 	tween.tween_interval(0.06)
 	tween.tween_callback(fx.queue_free)
 
+func _beam(a:Vector3,b:Vector3)->void:
+	var start:=a+Vector3(0,1.05,0)
+	var end:=b+Vector3(0,1.05,0)
+	var length:=start.distance_to(end)
+	if length<0.01: return
+	var bolt:=GEO.box(zone,Vector3(0.075,0.075,length),GEO.material(Color("#f5da83"),1.8),(start+end)*0.5)
+	bolt.look_at(end,Vector3.UP)
+	bolt.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tween:=bolt.create_tween()
+	tween.tween_interval(0.18)
+	tween.tween_callback(bolt.queue_free)
+
 func _float_text(position:Vector3,value:String,color:Color) -> void:
 	var label:=Label3D.new()
 	label.text=value
@@ -356,24 +454,29 @@ func _float_text(position:Vector3,value:String,color:Color) -> void:
 func _recalculate(heal:bool=false) -> void:
 	var old_hp:float=stats.get("max_health",100)
 	var old_focus:float=stats.get("max_focus",50)
+	var old_ward:float=stats.get("ward",0)
 	stats=state.stats()
 	hero.move_speed=stats.move_speed
 	hp=clampf(hp+maxf(0,float(stats.max_health)-old_hp),0,stats.max_health)
 	focus=clampf(focus+maxf(0,float(stats.max_focus)-old_focus),0,stats.max_focus)
+	ward=clampf(ward+maxf(0,float(stats.ward)-old_ward),0,stats.ward)
 	if heal:
 		hp=stats.max_health
 		focus=stats.max_focus
+		ward=stats.ward
 
 func _inventory_action(action:String,index:int) -> void:
 	var result:=false
 	match action:
 		"equip": result=state.equip(index)
 		"salvage": result=state.salvage(index)
-		"temper": result=state.temper(index,rng)
+		"temper","inscribe","refine","ascend": result=state.craft(index,action,rng)
+		"unequip":
+			if index>=0 and index<ITEMS.SLOTS.size(): result=state.unequip(ITEMS.SLOTS[index])
 	if result:
 		_recalculate()
 		_save()
-		hud.note("Equipment updated" if action=="equip" else ("Item salvaged" if action=="salvage" else "Item tempered"))
+		hud.note("Equipment updated" if action in ["equip","unequip"] else ("Item salvaged" if action=="salvage" else ITEMS.CRAFTS[action].label+" completed"))
 	else:
 		hud.note("Action unavailable")
 
@@ -403,6 +506,9 @@ func _refresh_hud() -> void:
 	hud.max_health=stats.max_health
 	hud.focus=focus
 	hud.max_focus=stats.max_focus
+	hud.ward=ward
+	hud.max_ward=stats.ward
+	hud.player_status=player_conditions.names()
 	hud.tonics=tonics
 	hud.total=total
 	hud.alive=enemies.size()
@@ -419,3 +525,4 @@ func _refresh_hud() -> void:
 	hud.target_name="" if target==null else target.label_name
 	hud.target_ratio=0.0 if target==null else target.hp/target.max_hp
 	hud.target_boss=target!=null and target.kind=="guardian"
+	hud.target_status="" if target==null else target.conditions.names()
