@@ -6,6 +6,7 @@ var defenses:Dictionary={}
 var offense:Dictionary={}
 var attack_type:="physical"
 var kind := "stalker"
+var last_skill:=""
 var label_name := "Cinder Stalker"
 var hp := 35.0
 var max_hp := 35.0
@@ -28,11 +29,11 @@ func configure(type: String,depth: int) -> void:
 	kind=type
 	var factor:=1.0+0.20*(depth-1)
 	if type=="caster":
-		label_name="Hollow Seer"; max_hp=27*factor; attack_damage=14*factor; speed=2.0; reward=11; reach=6.5; attack_radius=1.65; tint=Color("#8f709e")
+		label_name="Hollow Seer"; max_hp=27*factor; attack_damage=14*factor; speed=2.0; reward=11; reach=6.5; attack_radius=1.65; tint=Color("#514457")
 	elif type=="guardian":
-		label_name="The Gatebound"; max_hp=145*factor; attack_damage=22*factor; speed=1.9; reward=35; reach=3.2; attack_radius=2.9; tint=Color("#b98953")
+		label_name="The Gatebound"; max_hp=145*factor; attack_damage=22*factor; speed=1.9; reward=35; reach=3.2; attack_radius=2.9; tint=Color("#665947")
 	else:
-		label_name="Cinder Stalker"; max_hp=37*factor; attack_damage=10*factor; speed=2.8; reward=8; reach=1.65; attack_radius=1.7; tint=Color("#b75f48")
+		label_name="Cinder Stalker"; max_hp=37*factor; attack_damage=10*factor; speed=2.8; reward=8; reach=1.65; attack_radius=1.7; tint=Color("#793f34")
 	hp=max_hp
 	defenses={"armor":3.0*factor,"evasion":maxf(0,depth-1)*1.5}
 	offense={"accuracy":105.0+depth*2,"crit_chance":0.025,"crit_multiplier":1.4}
@@ -58,24 +59,36 @@ func _ready() -> void:
 	visual.scale=Vector3.ONE*scale_factor
 	add_child(visual)
 	var body:=GEO.material(tint)
-	var dark:=GEO.material(Color("#3c3035"))
-	var bone:=GEO.material(Color("#c4b6a0"))
-	var glow:=GEO.material(Color("#f19c6b"),0.65)
-	GEO.cylinder(visual,0.28,0.65,body,Vector3(0,0.92,0),7,0.42)
-	GEO.sphere(visual,0.25,bone,Vector3(0,1.48,0))
-	GEO.box(visual,Vector3(0.38,0.10,0.10),dark,Vector3(0,1.53,-0.23))
+	var dark:=GEO.material(Color("#302b2a"))
+	var bone:=GEO.material(Color("#a99b85"))
+	var iron:=GEO.material(Color("#68645d"),0,0.3)
+	var glow:=GEO.material(Color("#d97b49"),0.36)
+	# Ragged mail and fabric, narrow silhouettes, recessed eyes and real weapons.
+	GEO.cylinder(visual,0.23,0.73,body,Vector3(0,0.99,0),7,0.33)
+	GEO.box(visual,Vector3(0.48,0.10,0.43),dark,Vector3(0,0.67,0))
+	GEO.cylinder(visual,0.20,0.32,bone,Vector3(0,1.48,0),7,0.16)
+	GEO.box(visual,Vector3(0.31,0.075,0.06),dark,Vector3(0,1.51,-0.193))
+	GEO.box(visual,Vector3(0.19,0.10,0.12),bone,Vector3(0,1.33,-0.09))
+	GEO.cylinder(visual,0.245,0.23,dark,Vector3(0,1.70,0.025),7,0.025)
+	GEO.cloth_panel(visual,body,Vector3(0,0.80,0.23),0.62,0.99,0.22)
 	for side in [-1.0,1.0]:
-		GEO.sphere(visual,0.055,glow,Vector3(side*0.12,1.53,-0.275))
-		GEO.cylinder(visual,0.12,0.57,dark,Vector3(side*0.19,0.34,0),6,0.16)
-		var arm:=GEO.cylinder(visual,0.13,0.61,body,Vector3(side*0.49,0.88,-0.04),6,0.21)
-		arm.rotation.z=side*0.33
-		GEO.cylinder(visual,0.10,0.45,bone,Vector3(side*0.20,1.79,0),5,0.0).rotation.z=side*0.27
+		GEO.sphere(visual,0.032,glow,Vector3(side*0.086,1.51,-0.232))
+		GEO.cylinder(visual,0.10,0.62,dark,Vector3(side*0.16,0.34,0),7,0.13)
+		GEO.box(visual,Vector3(0.21,0.17,0.31),iron,Vector3(side*0.16,0.13,-0.04))
+		var arm:=GEO.cylinder(visual,0.095,0.58,body,Vector3(side*0.40,0.97,-0.02),6,0.14)
+		arm.rotation.z=side*0.21
+		GEO.box(visual,Vector3(0.20,0.14,0.30),iron,Vector3(side*0.33,1.23,0))
 	if kind=="caster":
-		GEO.cylinder(visual,0.045,1.73,dark,Vector3(0.63,0.88,0),8)
-		GEO.sphere(visual,0.21,GEO.material(Color("#d0a9e9"),0.8),Vector3(0.63,1.82,0))
-	if kind=="guardian":
-		GEO.box(visual,Vector3(0.32,0.22,1.13),bone,Vector3(0.69,0.87,-0.22))
-		GEO.box(visual,Vector3(0.90,0.18,0.5),body,Vector3(0,1.1,0.14))
+		GEO.cylinder(visual,0.038,1.77,dark,Vector3(0.50,0.91,-0.08),7)
+		GEO.cylinder(visual,0.15,0.27,GEO.material(Color("#9f91b5"),0.65),Vector3(0.50,1.83,-0.08),5,0.02)
+	elif kind=="guardian":
+		GEO.box(visual,Vector3(0.72,0.13,0.52),iron,Vector3(0,1.23,0.04))
+		GEO.box(visual,Vector3(0.12,0.08,1.1),iron,Vector3(0.50,0.85,-0.43))
+		GEO.box(visual,Vector3(0.36,0.09,0.08),iron,Vector3(0.50,0.85,0))
+		GEO.box(visual,Vector3(0.50,0.65,0.15),body,Vector3(-0.46,0.89,-0.16)).rotation.y=0.20
+	else:
+		GEO.box(visual,Vector3(0.095,0.06,0.63),iron,Vector3(0.46,0.82,-0.36))
+		GEO.box(visual,Vector3(0.24,0.07,0.08),dark,Vector3(0.46,0.82,-0.06))
 	var ring:=TorusMesh.new()
 	ring.inner_radius=attack_radius-0.12
 	ring.outer_radius=attack_radius

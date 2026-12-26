@@ -2,6 +2,8 @@ extends RefCounted
 const ITEMS = preload("res://scripts/models/items.gd")
 const TALENTS = preload("res://scripts/models/talents.gd")
 const STATS = preload("res://scripts/models/stats.gd")
+const BOOK = preload("res://scripts/models/skillbook.gd")
+const COMBAT = preload("res://scripts/models/combat.gd")
 const CAPACITY := 36
 const BASE_STATS = STATS.DEFAULTS
 var level := 1
@@ -15,6 +17,9 @@ var run_seed := 743127
 var inventory: Array = []
 var equipment: Dictionary = {}
 var allocated: Array = []
+var loadout:Array=BOOK.ACTIONS.duplicate()
+var mastery:Dictionary={}
+var links:Dictionary={}
 
 func initialize(seed_value := 743127) -> void:
 	level = 1
@@ -26,6 +31,9 @@ func initialize(seed_value := 743127) -> void:
 	sigils = 0
 	run_seed = seed_value
 	allocated.clear()
+	loadout=BOOK.ACTIONS.duplicate()
+	mastery.clear()
+	links.clear()
 	inventory.clear()
 	equipment.clear()
 	var rng := RandomNumberGenerator.new()
@@ -127,12 +135,67 @@ func allocate(id: String) -> bool:
 	points -= 1
 	return true
 
+func action_skill(action:String)->String:
+	var index:=BOOK.ACTIONS.find(action)
+	return str(loadout[index]) if index>=0 else action
+
+func bind_skill(index:int,id:String)->bool:
+	if index<0 or index>=loadout.size() or not BOOK.learned(id,level): return false
+	var other:=loadout.find(id)
+	if other==index: return false
+	if other>=0: loadout[other]=loadout[index]
+	loadout[index]=id
+	return true
+
+func skill_rank(id:String)->int:
+	return clampi(int(mastery.get(id,{}).get("rank",1)),1,10)
+
+func skill_xp(id:String)->int:
+	return int(mastery.get(id,{}).get("xp",0))
+
+func skill_links(id:String)->Array:
+	return links.get(id,[])
+
+func award_mastery(killing_skill:String)->Array[String]:
+	var ranked:Array[String]=[]
+	for id in loadout:
+		var rank:=skill_rank(id)
+		var experience:=skill_xp(id)+3+(6 if killing_skill==id else 0)
+		while rank<10 and experience>=BOOK.rank_needed(rank):
+			experience-=BOOK.rank_needed(rank)
+			rank+=1
+			if id not in ranked: ranked.append(id)
+		mastery[id]={"rank":rank,"xp":mini(experience,BOOK.rank_needed(rank)-1)}
+	return ranked
+
+func toggle_support(skill:String,support:String)->bool:
+	if not BOOK.eligible(skill,support,level): return false
+	var current:Array=skill_links(skill).duplicate()
+	if support in current:
+		current.erase(support)
+	elif current.size()<BOOK.socket_count(skill_rank(skill),level):
+		current.append(support)
+	else: return false
+	links[skill]=current
+	return true
+
+func skill_profile(id:String,current_stats:Dictionary={})->Dictionary:
+	var snapshot:=stats() if current_stats.is_empty() else current_stats
+	return COMBAT.profile(id,snapshot,BOOK.descriptors(skill_links(id)),skill_rank(id))
+
+func refund_talent(id:String)->bool:
+	if dust<1 or not TALENTS.can_refund(id,allocated): return false
+	allocated.erase(id)
+	points+=1
+	dust-=1
+	return true
+
 func to_dict() -> Dictionary:
-	return {"version":2,"level":level,"xp":xp,"points":points,"depth":depth,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated}
+	return {"version":3,"level":level,"xp":xp,"points":points,"depth":depth,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
 
 func restore(data: Dictionary) -> bool:
 	var version:=int(data.get("version",0))
-	if version not in [1,2]:
+	if version not in [1,2,3]:
 		return false
 	if not (data.get("inventory") is Array and data.get("equipment") is Dictionary and data.get("allocated") is Array):
 		return false
@@ -164,6 +227,26 @@ func restore(data: Dictionary) -> bool:
 	equipment = next_equipped
 	allocated = TALENTS.validate(data.allocated)
 	points = clampi(int(data.get("points", 0)), 0, maxi(0, level - allocated.size()))
+	loadout=BOOK.ACTIONS.duplicate()
+	mastery.clear()
+	links.clear()
+	if version>=3:
+		var saved:Variant=data.get("loadout")
+		if saved is Array and saved.size()==4:
+			var unique:Array=[]
+			for id in saved:
+				if id is String and BOOK.learned(id,level) and id not in unique: unique.append(id)
+			if unique.size()==4: loadout=unique
+		var progress:Variant=data.get("mastery",{})
+		var saved_links:Variant=data.get("links",{})
+		for def in BOOK.ACTIVE:
+			var id:String=def.id
+			if not BOOK.learned(id,level): continue
+			var row:Variant=progress.get(id,{}) if progress is Dictionary else {}
+			if row is Dictionary:
+				var rank:=clampi(int(row.get("rank",1)),1,10)
+				mastery[id]={"rank":rank,"xp":clampi(int(row.get("xp",0)),0,BOOK.rank_needed(rank)-1)}
+			if saved_links is Dictionary: links[id]=BOOK.clean_links(id,saved_links.get(id),level,skill_rank(id))
 	return true
 
 func save_to(path: String) -> bool:

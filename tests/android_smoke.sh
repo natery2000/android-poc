@@ -69,7 +69,7 @@ fi
 
 # The application uses a 1280x720 landscape canvas. Convert joystick coordinates
 # into the real emulator screenshot dimensions instead of hardcoding a device size.
-read -r x0 y0 x1 y1 sx sy gx gy fx fy tx ty < <(python3 - <<'PY'
+read -r x0 y0 x1 y1 sx sy gx gy fx fy tx ty cx cy kx ky lx ly ax ay nx ny < <(python3 - <<'PY'
 import struct
 with open("build/emulator-smoke/launch.png", "rb") as f:
     header = f.read(24)
@@ -79,7 +79,7 @@ assert width > height, f"Expected landscape, got {width}x{height}"
 scale = min(width / 1280, height / 720)
 left = (width - 1280 * scale) / 2
 top = (height - 720 * scale) / 2
-print(round(left + 118 * scale), round(top + 609 * scale), round(left + 150 * scale), round(top + 564 * scale), round(left + 1052 * scale), round(top + 620 * scale), round(left + 1102 * scale), round(top + 39 * scale), round(left + 1187 * scale), round(top + 374 * scale), round(left + 810 * scale), round(top + 136 * scale))
+print(round(left + 118 * scale), round(top + 609 * scale), round(left + 150 * scale), round(top + 564 * scale), round(left + 1052 * scale), round(top + 620 * scale), round(left + 1102 * scale), round(top + 39 * scale), round(left + 1187 * scale), round(top + 374 * scale), round(left + 810 * scale), round(top + 136 * scale), round(left + 1140 * scale), round(top + 87 * scale), round(left + 995 * scale), round(top + 39 * scale), round(left + 710 * scale), round(top + 339 * scale), round(left + 1210 * scale), round(top + 39 * scale), round(left + 1100 * scale), round(top + 634 * scale))
 PY
 )
 adb shell input tap "$sx" "$sy"
@@ -106,5 +106,26 @@ adb shell input tap "$tx" "$ty"
 wait_for_marker GRAVENWAKE_STATS 10
 sleep 1
 adb exec-out screencap -p > build/emulator-smoke/stats.png
-echo "SMOKE_OK: installed, initialized, rendered, touch combat, new skill, movement, gear and stats observed"
+adb shell input tap "$cx" "$cy"
+adb shell input tap "$kx" "$ky"
+wait_for_marker GRAVENWAKE_SKILLBOOK 15
+sleep 1
+adb shell input tap "$lx" "$ly"
+wait_for_marker "GRAVENWAKE_LINK arc weight" 15
+sleep 1
+adb exec-out screencap -p > build/emulator-smoke/skills.png
+adb shell input tap "$cx" "$cy"
+adb shell input tap "$ax" "$ay"
+wait_for_marker GRAVENWAKE_TREE 15
+sleep 1
+adb shell input tap "$nx" "$ny"
+wait_for_marker "GRAVENWAKE_TALENT origin" 15
+sleep 1
+adb exec-out screencap -p > build/emulator-smoke/talents.png
+adb logcat -d -v brief > build/emulator-smoke/live-log.txt
+if grep -E 'SCRIPT ERROR:|FATAL EXCEPTION' build/emulator-smoke/live-log.txt; then
+  echo "Android UI error" >&2
+  exit 1
+fi
+echo "SMOKE_OK: installed, rendered, combat, movement, gear, stats, skill support linking and talent allocation observed"
 rm -f build/emulator-smoke/live-log.txt

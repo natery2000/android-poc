@@ -21,6 +21,10 @@ const BASES := [
 	{"id":"mirror","name":"Hollow Mirror","slot":"offhand","stats":{"ward":12},"implicit":{"spell_power":3}},
 	{"id":"void_blade","name":"Void Blade","slot":"weapon","stats":{"power":9,"void_flat":5},"implicit":{"penetration":0.04}},
 	{"id":"rime_rod","name":"Rime Rod","slot":"weapon","stats":{"power":7,"spell_power":7},"implicit":{"frost_flat":3}},
+	{"id":"reliquary_bow","name":"Ashwood Longbow","slot":"weapon","stats":{"power":9,"attack_speed":0.06},"implicit":{"projectile_count":1,"pierce_count":1}},
+	{"id":"crown_of_coals","name":"Crown of Coals","slot":"head","stats":{"armor":5,"max_health":8},"implicit":{"physical_to_fire":0.35,"fire_inc":0.15}},
+	{"id":"mantle_of_echoes","name":"Mantle of Echoes","slot":"armor","stats":{"ward":14,"max_focus":10},"implicit":{"chain_count":1,"recovery_inc":0.10}},
+	{"id":"sages_lantern","name":"Sage's Lantern","slot":"offhand","stats":{"ward":7,"spell_power":3},"implicit":{"skill_rank_bonus":1,"area_inc":0.25}},
 ]
 const AFFIXES := [
 	{"id":"force","name":"Keen","stat":"power","min":2,"max":5,"side":"prefix","group":"power","level":1,"weight":100,"slots":["*"]},
@@ -61,6 +65,12 @@ const AFFIXES := [
 	{"id":"affliction","name":"Afflicting","stat":"ailment_chance","min":0.07,"max":0.18,"side":"suffix","group":"ailment_chance","level":2,"weight":80,"slots":["weapon","hands","charm","ring"]},
 	{"id":"festering","name":"Festering","stat":"ailment_inc","min":0.1,"max":0.26,"side":"prefix","group":"ailment_inc","level":3,"weight":70,"slots":["weapon","charm","ring"]},
 	{"id":"aegis","name":"Aegis","stat":"ward_inc","min":0.1,"max":0.24,"side":"prefix","group":"ward_inc","level":4,"weight":65,"slots":["armor","offhand","head"]},
+	{"id":"expansive","name":"Expansive","stat":"area_inc","min":0.10,"max":0.22,"side":"prefix","group":"area","level":3,"weight":75,"slots":["weapon","charm","ring","offhand"]},
+	{"id":"through","name":"Boring","stat":"pierce_count","min":1.0,"max":1.0,"side":"suffix","group":"pierce","level":4,"weight":35,"slots":["weapon","hands","ring"]},
+	{"id":"ricochet","name":"Rebounding","stat":"chain_count","min":1.0,"max":1.0,"side":"suffix","group":"chain","level":6,"weight":26,"slots":["weapon","charm","offhand"]},
+	{"id":"cheap","name":"Frugal","stat":"cost_reduction","min":0.05,"max":0.12,"side":"suffix","group":"cost","level":3,"weight":75,"slots":["head","charm","ring","offhand"]},
+	{"id":"recover","name":"Restless","stat":"recovery_inc","min":0.04,"max":0.1,"side":"suffix","group":"recovery","level":4,"weight":65,"slots":["feet","weapon","ring"]},
+	{"id":"rank","name":"Studied","stat":"skill_rank_bonus","min":1.0,"max":1.0,"side":"prefix","group":"skill_rank","level":7,"weight":22,"slots":["weapon","offhand","head"]},
 ]
 const LABELS := ["Common","Fine","Rare","Mythic"]
 const COLORS := [Color("#d3d3c6"),Color("#84cde9"),Color("#e9c17b"),Color("#e494d1")]
@@ -97,6 +107,7 @@ static func max_tier(level:int)->int:
 
 static func bounds(def:Dictionary,tier:int)->Vector2:
 	var scale:=1.0+0.16*(tier-1)
+	if def.stat in ["pierce_count","chain_count","skill_rank_bonus"]: return Vector2(1.0,2.0 if tier==5 else 1.0)
 	return Vector2(float(def.min)*scale,float(def.max)*scale)
 
 static func _tier(rng:RandomNumberGenerator,level:int)->int:
@@ -130,7 +141,8 @@ static func eligible(item:Dictionary)->Array[Dictionary]:
 static func _roll_affix(rng:RandomNumberGenerator,def:Dictionary,level:int)->Dictionary:
 	var tier:=_tier(rng,level)
 	var range_value:=bounds(def,tier)
-	return {"id":def.id,"name":def.name,"stat":def.stat,"side":def.side,"group":def.group,"tier":tier,"value":snappedf(rng.randf_range(range_value.x,range_value.y),0.001)}
+	var value:=float(rng.randi_range(roundi(range_value.x),roundi(range_value.y))) if def.stat in ["pierce_count","chain_count","skill_rank_bonus"] else snappedf(rng.randf_range(range_value.x,range_value.y),0.001)
+	return {"id":def.id,"name":def.name,"stat":def.stat,"side":def.side,"group":def.group,"tier":tier,"value":value}
 
 static func _append_affix(item:Dictionary,rng:RandomNumberGenerator)->bool:
 	var pool:=eligible(item)
@@ -199,7 +211,7 @@ static func craft(item:Dictionary,action:String,rng:RandomNumberGenerator)->Dict
 		"refine":
 			for affix in result.affixes:
 				var range_value:=bounds(affix_by_id(affix.id),int(affix.tier))
-				affix.value=snappedf(rng.randf_range(range_value.x,range_value.y),0.001)
+				affix.value=float(rng.randi_range(roundi(range_value.x),roundi(range_value.y))) if affix.stat in ["pierce_count","chain_count","skill_rank_bonus"] else snappedf(rng.randf_range(range_value.x,range_value.y),0.001)
 		"ascend":
 			result.rarity+=1
 			var desired:=_target_count(int(result.rarity),rng)
@@ -242,6 +254,7 @@ static func valid(item:Variant)->bool:
 		if groups.has(def.group) or int(item.level)<int(def.level) or ("*" not in def.slots and item.slot not in def.slots): return false
 		if not _int_in_range(affix.tier,1,max_tier(int(item.level))) or not (affix.value is float or affix.value is int) or not is_finite(float(affix.value)): return false
 		var range_value:=bounds(def,int(affix.tier))
+		if def.stat in ["pierce_count","chain_count","skill_rank_bonus"] and float(affix.value)!=floorf(float(affix.value)): return false
 		if float(affix.value)<range_value.x-0.001 or float(affix.value)>range_value.y+0.001: return false
 		sides[def.side]+=1
 		if sides[def.side]>limit: return false

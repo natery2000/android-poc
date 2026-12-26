@@ -1,5 +1,7 @@
 extends Node3D
 const GEO = preload("res://scripts/geometry.gd")
+const STONE=preload("res://art/weathered-stone.png")
+const EARTH=preload("res://art/packed-earth.png")
 const START := Vector3(0, 0.15, 13.0)
 const GATE := Vector3(0, 0.12, -17.0)
 const HALF_X := 22.0
@@ -14,12 +16,16 @@ func build(seed_value: int, depth: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value + depth * 3907
 	mats = {
-		"earth":GEO.material(Color("#3d4a50")),
-		"stone":GEO.material(Color("#4d565d")),
-		"dark":GEO.material(Color("#28363e")),
-		"edge":GEO.material(Color("#7a807c")),
-		"bronze":GEO.material(Color("#967b52"),0,0.4),
-		"amber":GEO.material(Color("#db9a55"),0.85),
+		"earth":GEO.textured(Color("#695e4e"),EARTH,18),
+		"stone":GEO.textured(Color("#706961"),STONE,2),
+		"dark":GEO.textured(Color("#47433c"),STONE,3),
+		"edge":GEO.textured(Color("#898176"),STONE,1),
+		"bronze":GEO.material(Color("#756047"),0,0.35),
+		"iron":GEO.material(Color("#393631"),0,0.4),
+		"wood":GEO.textured(Color("#554133"),EARTH,1),
+		"banner":GEO.material(Color("#663931")),
+		"flame":GEO.material(Color("#ee7437"),1.0),
+		"amber":GEO.material(Color("#edb766"),1.0),
 		"teal":GEO.material(Color("#61cab1"),0.65),
 	}
 	GEO.box(self,Vector3(90,0.6,80),mats.dark,Vector3(0,-0.68,0))
@@ -46,6 +52,7 @@ func build(seed_value: int, depth: int) -> void:
 	# Four glowing waystones and crumbling ritual pillars.
 	for pos in [Vector3(-5,0,8),Vector3(5,0,8),Vector3(-5,0,-8),Vector3(5,0,-8)]:
 		_torch(pos)
+	_add_set_dressing(rng)
 	_build_gate()
 	# Seeded encounter layout. The opening pack is deliberately within sight.
 	spawn_plan = [{"pos":Vector3(0,0.08,8.0),"kind":"stalker"},{"pos":Vector3(3.7,0.08,6.8),"kind":"stalker"},{"pos":Vector3(-4.4,0.08,6),"kind":"caster"}]
@@ -58,43 +65,49 @@ func build(seed_value: int, depth: int) -> void:
 	# Zone guardian.
 	spawn_plan.append({"pos":Vector3(0,0.08,-13),"kind":"guardian"})
 
-func _build_paving(rng: RandomNumberGenerator) -> void:
-	var shape := BoxMesh.new()
-	shape.size = Vector3(1.18,0.07,1.18)
-	var mesh := MultiMesh.new()
-	mesh.transform_format = MultiMesh.TRANSFORM_3D
-	mesh.use_colors = true
-	mesh.mesh = shape
-	var transforms: Array[Transform3D] = []
-	var colors: Array[Color] = []
-	for x in range(-17,18):
-		for z in range(-15,16):
-			if (absi(x)<=3 or absi(z)<=2 or rng.randf()<0.14) and rng.randf()>0.09:
-				var scale := rng.randf_range(0.86,1.02)
-				var basis := Basis(Vector3.UP,rng.randf_range(-0.055,0.055)).scaled(Vector3(scale,1,scale))
-				transforms.append(Transform3D(basis,Vector3(x*1.24,0.045,z*1.24)))
-				var tone := rng.randf_range(0.82,1.12)
-				colors.append(Color(0.31*tone,0.36*tone,0.39*tone))
-	mesh.instance_count = transforms.size()
+func _build_paving(rng:RandomNumberGenerator)->void:
+	var mesh:=MultiMesh.new()
+	mesh.transform_format=MultiMesh.TRANSFORM_3D
+	mesh.use_colors=true
+	mesh.mesh=GEO.flagstone_mesh()
+	var transforms:Array[Transform3D]=[]
+	var colors:Array[Color]=[]
+	for z in range(-20,21):
+		for x in range(-16,17):
+			var offset:=0.66 if z%2!=0 else 0.0
+			var pos:=Vector3(x*1.35+offset,0.012,z*0.92)
+			var arterial:=absf(pos.x)<4.5 or absf(pos.z)<2.8
+			if (arterial or rng.randf()<0.21) and rng.randf()>(0.05 if arterial else 0.35):
+				var scale:=Vector3(rng.randf_range(1.12,1.31),rng.randf_range(0.65,1.25),rng.randf_range(0.74,0.89))
+				var basis:=Basis(Vector3.UP,rng.randf_range(-0.065,0.065)).scaled(scale)
+				transforms.append(Transform3D(basis,pos+Vector3(rng.randf_range(-0.045,0.045),0,rng.randf_range(-0.04,0.04))))
+				var tone:=rng.randf_range(0.75,1.10)
+				colors.append(Color(0.55*tone,0.52*tone,0.46*tone))
+	mesh.instance_count=transforms.size()
 	for i in transforms.size():
 		mesh.set_instance_transform(i,transforms[i])
 		mesh.set_instance_color(i,colors[i])
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color.WHITE
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 1.0
-	var stones := MultiMeshInstance3D.new()
-	stones.multimesh = mesh
-	stones.material_override = material
-	stones.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat:=GEO.textured(Color.WHITE,STONE)
+	mat.vertex_color_use_as_albedo=true
+	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+	var stones:=MultiMeshInstance3D.new()
+	stones.multimesh=mesh
+	stones.material_override=mat
+	stones.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(stones)
 
-func _pillar(pos: Vector3,height: float) -> void:
-	GEO.box(self,Vector3(1.38,0.24,1.38),mats.edge,pos+Vector3(0,0.12,0))
-	GEO.box(self,Vector3(1.02,height,1.02),mats.stone,pos+Vector3(0,height/2+0.24,0))
-	GEO.box(self,Vector3(1.3,0.22,1.3),mats.edge,pos+Vector3(0,height+0.35,0))
+func _pillar(pos:Vector3,height:float)->void:
+	GEO.box(self,Vector3(1.32,0.22,1.32),mats.dark,pos+Vector3(0,0.11,0))
+	GEO.box(self,Vector3(1.15,0.14,1.15),mats.edge,pos+Vector3(0,0.29,0))
+	var courses:=maxi(2,roundi(height/0.43))
+	var course_height:=height/courses
+	for i in courses:
+		var width:=1.0 if i%2==0 else 0.94
+		var stone:=GEO.box(self,Vector3(width,course_height-0.027,width),mats.stone,pos+Vector3(0,0.36+course_height*(i+0.5),0))
+		stone.rotation.y=0.025 if i%2==0 else -0.025
 	if height>2.0:
-		GEO.box(self,Vector3(0.68,0.32,0.68),mats.bronze,pos+Vector3(0,height+0.6,0))
+		GEO.box(self,Vector3(1.22,0.19,1.22),mats.edge,pos+Vector3(0,height+0.40,0))
+		GEO.box(self,Vector3(0.86,0.17,0.86),mats.dark,pos+Vector3(0,height+0.56,0))
 
 func _ruin(pos: Vector3,rng: RandomNumberGenerator) -> void:
 	_pillar(pos+Vector3(-1.5,0,0),rng.randf_range(2.0,3.0))
@@ -103,11 +116,46 @@ func _ruin(pos: Vector3,rng: RandomNumberGenerator) -> void:
 		var item:=GEO.box(self,Vector3(rng.randf_range(0.6,1.3),rng.randf_range(0.2,0.5),rng.randf_range(0.5,1.1)),mats.dark,pos+Vector3(rng.randf_range(-2.4,2.4),0.2,rng.randf_range(-1.6,1.6)))
 		item.rotation.y = rng.randf_range(-PI,PI)
 
-func _torch(pos: Vector3) -> void:
-	GEO.cylinder(self,0.33,0.14,mats.edge,pos+Vector3(0,0.07,0),8)
-	GEO.cylinder(self,0.19,1.0,mats.bronze,pos+Vector3(0,0.65,0),8,0.10)
-	GEO.cylinder(self,0.29,0.19,mats.dark,pos+Vector3(0,1.24,0),8)
-	GEO.sphere(self,0.20,mats.amber,pos+Vector3(0,1.45,0))
+func _torch(pos:Vector3)->void:
+	GEO.cylinder(self,0.37,0.16,mats.dark,pos+Vector3(0,0.08,0),8)
+	GEO.cylinder(self,0.10,1.14,mats.iron,pos+Vector3(0,0.68,0),7,0.07)
+	GEO.cylinder(self,0.20,0.14,mats.iron,pos+Vector3(0,1.24,0),8,0.32)
+	for i in 6:
+		var angle:=TAU*float(i)/6
+		var cage:=GEO.box(self,Vector3(0.05,0.32,0.05),mats.iron,pos+Vector3(cos(angle)*0.21,1.43,sin(angle)*0.21))
+		cage.rotation.z=0.17
+	GEO.cylinder(self,0.23,0.36,mats.flame,pos+Vector3(0,1.48,0),6,0.0)
+	GEO.cylinder(self,0.12,0.29,mats.amber,pos+Vector3(0.06,1.65,0.02),5,0.0).rotation.z=-0.22
+	var light:=OmniLight3D.new()
+	light.position=pos+Vector3(0,1.5,0)
+	light.light_color=Color("#ff9f54")
+	light.light_energy=0.70
+	light.omni_range=4.5
+	light.shadow_enabled=false
+	add_child(light)
+
+func _add_set_dressing(rng:RandomNumberGenerator)->void:
+	# Remains of a medieval courtyard: two tattered standards, casks, beams and fallen masonry.
+	for side in [-1.0,1.0]:
+		var pos:=Vector3(side*8.8,0,11.6)
+		GEO.cylinder(self,0.075,3.0,mats.wood,pos+Vector3(0,1.5,0),7)
+		GEO.box(self,Vector3(1.30,0.09,0.10),mats.wood,pos+Vector3(0,2.83,0))
+		GEO.cloth_panel(self,mats.banner,pos+Vector3(0,1.95,0.05),1.05,1.60,0.28)
+		GEO.box(self,Vector3(0.075,0.72,0.025),mats.bronze,pos+Vector3(0,2.02,0.19))
+		GEO.box(self,Vector3(0.39,0.07,0.025),mats.bronze,pos+Vector3(0,2.14,0.19))
+		for k in 3:
+			var loc:=Vector3(side*(10.5+k*0.78),0,12.9+rng.randf_range(-0.25,0.25))
+			GEO.cylinder(self,0.33,0.73,mats.wood,loc+Vector3(0,0.38,0),10,0.31)
+			for h in [0.20,0.57]: GEO.cylinder(self,0.34,0.064,mats.iron,loc+Vector3(0,h,0),10)
+		var beam:=GEO.box(self,Vector3(2.65,0.22,0.24),mats.wood,Vector3(side*7.5,0.14,16.1))
+		beam.rotation.y=side*0.22
+	for i in 38:
+		var pos:=Vector3(rng.randf_range(-19,19),0.05,rng.randf_range(-18,18))
+		if absf(pos.x)<4.0 and absf(pos.z)>3.0: continue
+		if absf(pos.x)<7 and pos.z>9: continue
+		var item:=GEO.box(self,Vector3(rng.randf_range(0.16,0.49),rng.randf_range(0.07,0.20),rng.randf_range(0.22,0.54)),mats.stone,pos)
+		item.rotation.y=rng.randf_range(-PI,PI)
+		item.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _build_gate() -> void:
 	gate = Node3D.new()
@@ -124,11 +172,14 @@ func _build_gate() -> void:
 	for side in [-1.0,1.0]:
 		GEO.box(gate,Vector3(0.8,2.6,0.8),mats.stone,Vector3(side*1.48,1.3,-0.5))
 		GEO.box(gate,Vector3(1.1,0.24,1.1),mats.edge,Vector3(side*1.48,2.65,-0.5))
-	GEO.box(gate,Vector3(3.9,0.45,0.82),mats.edge,Vector3(0,2.88,-0.5))
-	GEO.box(gate,Vector3(0.3,0.55,0.22),gate_material,Vector3(0,2.9,0.02))
+	for i in 9:
+		var a:=PI*float(i)/8.0
+		var block:=GEO.box(gate,Vector3(0.44,0.54,0.86),mats.stone,Vector3(cos(a)*1.43,2.44+sin(a)*1.34,-0.5))
+		block.rotation.z=a-PI/2
+	GEO.box(gate,Vector3(0.32,0.48,0.25),gate_material,Vector3(0,3.82,-0.03))
 	gate_label=Label3D.new()
 	gate_label.text="SEALED"
-	gate_label.position=Vector3(0,3.4,0)
+	gate_label.position=Vector3(0,4.2,0)
 	gate_label.font_size=32
 	gate_label.pixel_size=0.014
 	gate_label.billboard=BaseMaterial3D.BILLBOARD_ENABLED

@@ -6,6 +6,7 @@ const COMBAT=preload("res://scripts/models/combat.gd")
 const STATS=preload("res://scripts/models/stats.gd")
 const CONDITIONS=preload("res://scripts/models/conditions.gd")
 const WORLD=preload("res://scripts/world.gd")
+const BOOK=preload("res://scripts/models/skillbook.gd")
 var checks:=0
 var failures:=0
 
@@ -141,11 +142,77 @@ func _run()->void:
 	var migrated=CHARACTER.new()
 	check(migrated.restore(old_save),"v1 legacy save migrates")
 	check(migrated.equipment.weapon.id=="old-weapon" and near(migrated.equipment.weapon.stats.power,19.1),"legacy roll preserved")
-	check(migrated.level==8 and migrated.depth==4 and migrated.dust==23 and migrated.allocated.size()==3 and migrated.to_dict().version==2,"legacy progression preserved")
+	check(migrated.level==8 and migrated.depth==4 and migrated.dust==23 and migrated.allocated.size()==3 and migrated.to_dict().version==3,"legacy progression preserved")
 	var bad:=c.to_dict().duplicate(true)
 	bad.inventory[0].stats.power=999
 	var old_dust:int=loaded.dust
 	check(not loaded.restore(bad) and loaded.dust==old_dust,"invalid save fails before state mutation")
+
+	# Skill catalog, progression, links, cast plans and graph.
+	var build=CHARACTER.new()
+	build.initialize(114)
+	check(build.loadout==BOOK.ACTIONS,"four starter action slots retained")
+	check(not build.bind_skill(0,"barbs"),"locked skill cannot be bound")
+	check(not build.toggle_support("arc","fan"),"incompatible support rejected")
+	check(build.toggle_support("lance","fan"),"link compatible projectile support")
+	check(not build.toggle_support("lance","weight"),"link socket capacity enforced")
+	var fan:Dictionary=build.skill_profile("lance")
+	check(fan.projectiles==3 and fan.cost>COMBAT.SKILLS.lance.cost,"fan changes actual cast plan")
+	check(COMBAT.sum_damage(fan.packet)<COMBAT.sum_damage(COMBAT.packet("lance",build.stats())),"fan tradeoff scales per-projectile damage")
+	check(build.toggle_support("lance","fan") and build.skill_links("lance").is_empty(),"unlink support")
+	build.level=6
+	check(build.bind_skill(0,"barbs") and build.action_skill("arc")=="barbs","new skill binds to attack button")
+	check(build.bind_skill(1,"barbs") and build.action_skill("arc")=="lance" and build.action_skill("lance")=="barbs","binding duplicate swaps slots")
+	check(build.toggle_support("barbs","needle") and build.toggle_support("barbs","relay"),"two sockets at level six")
+	check(not build.toggle_support("barbs","fan"),"reject third support until unlocked")
+	for i in 25: build.award_mastery("barbs")
+	check(build.skill_rank("barbs")>build.skill_rank("lance"),"kill mastery bonus rewards killing skill")
+	check(build.skill_rank("lance")>1,"equipped skills earn shared mastery")
+	var plan:Dictionary=build.skill_profile("barbs")
+	check(plan.pierce==2 and plan.chain==2 and plan.rank==build.skill_rank("barbs"),"pierce chain rank plan")
+	check(BOOK.clean_links("lance",["fan","fan","needle","breadth","relay"],6,1)==["fan","needle"],"invalid or duplicate links removed and cap enforced")
+	var base_packet:=COMBAT.packet("arc",STATS.DEFAULTS)
+	var converted:=COMBAT.packet("arc",STATS.DEFAULTS,[BOOK.support_def("embers")])
+	check(near(COMBAT.sum_damage(base_packet),COMBAT.sum_damage(converted)) and near(converted.fire,base_packet.physical*0.6),"raw conversion preserves total with neutral increases")
+	var converted_stats:=STATS.DEFAULTS.duplicate()
+	converted_stats.fire_inc=0.5
+	converted_stats.physical_inc=0.8
+	var converted_damage:=COMBAT.packet("arc",converted_stats,[BOOK.support_def("embers")])
+	check(near(converted_damage.fire,base_packet.physical*0.6*1.5) and near(converted_damage.physical,base_packet.physical*0.4*1.8),"conversion scales destination once")
+	var bounds:=STATS.DEFAULTS.duplicate()
+	bounds.projectile_count=100
+	bounds.pierce_count=50
+	bounds.chain_count=50
+	var bounded:=COMBAT.profile("lance",bounds,[BOOK.support_def("fan")],100)
+	check(bounded.projectiles==7 and bounded.pierce==5 and bounded.chain==6 and bounded.rank==15,"bounded mechanics protect mobile performance")
+	check(COMBAT.profile("arc",bounds).projectiles==0,"projectile stats do not apply to melee")
+	var wide:=COMBAT.profile("rime",STATS.DEFAULTS,[BOOK.support_def("breadth")])
+	check(wide.range>COMBAT.SKILLS.rime.range and near(pow(wide.range/COMBAT.SKILLS.rime.range,2),1.35),"area scales radius by square root")
+	var saved_build:Dictionary=build.to_dict().duplicate(true)
+	var restored=CHARACTER.new()
+	check(restored.restore(saved_build) and restored.loadout==build.loadout and restored.skill_links("barbs")==build.skill_links("barbs") and restored.skill_rank("barbs")==build.skill_rank("barbs"),"skill build save roundtrip")
+	saved_build.version=2
+	saved_build.erase("loadout")
+	saved_build.erase("mastery")
+	saved_build.erase("links")
+	check(restored.restore(saved_build) and restored.loadout==BOOK.ACTIONS and restored.skill_links("barbs").is_empty(),"schema 2 migration gets starter loadout")
+	var graph_ids:Array=[]
+	var cells:Dictionary={}
+	for node in TALENTS.NODES:
+		check(node.id not in graph_ids,"unique talent ID")
+		graph_ids.append(node.id)
+		var cell:=Vector2i(node.col,node.row)
+		check(not cells.has(cell),"talent graph cell unoccupied")
+		cells[cell]=true
+		for key in node.stats: check(STATS.DEFAULTS.has(key),"talent stat registered")
+	check(TALENTS.validate(graph_ids).size()==TALENTS.NODES.size(),"all talent nodes reachable")
+	check(TALENTS.validate(["origin","veil","clarity","hastecast","archivist","confluence"]).has("confluence"),"alternate route unlocks junction")
+	check(not TALENTS.can_refund("origin",["origin","steel"]),"refund cannot strand connected nodes")
+	check(TALENTS.can_refund("steel",["origin","steel"]),"leaf refund permitted")
+	build.points=1
+	build.allocated=[]
+	build.dust=1
+	check(build.allocate("origin") and build.refund_talent("origin") and build.points==1 and build.dust==0,"refund is transactional")
 
 	# Combat math: deterministic comparable packets/resolution.
 	var stats:=STATS.DEFAULTS.duplicate(true)
@@ -234,6 +301,42 @@ func _run()->void:
 	var prev_hp:float=next_enemy.hp
 	scene._cast("storm")
 	check(next_enemy.hp<prev_hp,"storm deals damage to nearby enemy")
+	# Real volley: linked skill emits three projectiles; shared cast hit ledger
+	# prevents multiple projectiles from hitting a single target.
+	scene.state.level=6
+	scene.stats=scene.state.stats()
+	scene.state.links["lance"]=["fan","needle"]
+	scene.projectiles.clear()
+	scene.cooldowns.clear()
+	scene.focus=scene.stats.max_focus
+	var test_target=scene.enemies[0]
+	test_target.position=scene.hero.position+Vector3(0,0,-3)
+	test_target.hp=1000
+	var second=scene.enemies[1]
+	second.position=scene.hero.position+Vector3(0,0,-6)
+	second.hp=1000
+	for i in range(2,scene.enemies.size()):
+		scene.enemies[i].position=scene.hero.position+Vector3(12,0,float(i)*0.5)
+	scene._cast("lance")
+	check(scene.projectiles.size()==3,"live support spawns three projectiles")
+	check(scene.projectiles[0].seen==scene.projectiles[1].seen,"volley shares hit group")
+	for i in 35: scene._update_projectiles(1.0/60.0)
+	check(test_target.hp<1000 and second.hp<1000,"live projectile pierces into second target")
+	check(test_target.hp>850,"projectile target doesn't take all three hits")
+	# Chain support redirects after impact. Use a separate cast with no pierce.
+	for projectile in scene.projectiles: projectile.node.queue_free()
+	scene.projectiles.clear()
+	scene.state.links["lance"]=["relay"]
+	scene.cooldowns.clear()
+	scene.focus=scene.stats.max_focus
+	test_target.position=scene.hero.position+Vector3(0,0,-3)
+	second.position=scene.hero.position+Vector3(3,0,-3)
+	test_target.hp=1000;second.hp=1000
+	scene._cast("lance")
+	for i in 50: scene._update_projectiles(1.0/60.0)
+	check(test_target.hp<1000 and second.hp<1000,"live projectile redirects with chain support")
+	scene.state.links["lance"]=[]
+
 	scene.stats.ward=25.0
 	scene.ward=25.0
 	var health:float=scene.hp

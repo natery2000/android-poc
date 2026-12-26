@@ -47,6 +47,9 @@ jobs:
           test -s build/preview.png
           test -s build/preview-item.png
           test -s build/preview-stats.png
+          test -s build/preview-skills.png
+          test -s build/preview-talents.png
+          python3 tests/check_scene_image.py build/preview.png
       - name: Upload preview
         uses: actions/upload-artifact@v4
         with:
@@ -55,6 +58,8 @@ jobs:
             build/preview.png
             build/preview-item.png
             build/preview-stats.png
+            build/preview-skills.png
+            build/preview-talents.png
           if-no-files-found: error
           retention-days: 7
 

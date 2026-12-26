@@ -12,6 +12,7 @@ const DEFAULTS := {
 	"damage_inc":0.0,"attack_inc":0.0,"spell_inc":0.0,"physical_inc":0.0,
 	"fire_inc":0.0,"frost_inc":0.0,"storm_inc":0.0,"void_inc":0.0,
 	"penetration":0.0,"ailment_chance":0.0,"ailment_inc":0.0,"health_inc":0.0,"ward_inc":0.0,
+	"projectile_count":0.0,"pierce_count":0.0,"chain_count":0.0,"area_inc":0.0,"recovery_inc":0.0,"cost_reduction":0.0,"skill_rank_bonus":0.0,"physical_to_fire":0.0,
 }
 const LABELS := {
 	"max_health":"Health","max_focus":"Focus","power":"Power","spell_power":"Spell power",
@@ -26,8 +27,9 @@ const LABELS := {
 	"fire_inc":"Increased fire damage","frost_inc":"Increased frost damage","storm_inc":"Increased storm damage",
 	"void_inc":"Increased void damage","penetration":"Elemental / void penetration",
 	"ailment_chance":"Ailment chance","ailment_inc":"Increased ailment damage","health_inc":"Increased health","ward_inc":"Increased ward",
+	"projectile_count":"Extra projectiles","pierce_count":"Extra pierces","chain_count":"Extra chains","area_inc":"Increased area","recovery_inc":"Increased recovery speed","cost_reduction":"Reduced focus costs","skill_rank_bonus":"Skill ranks","physical_to_fire":"Physical to fire",
 }
-const RATIOS := ["crit_chance","crit_multiplier","attack_speed","cast_speed","block","leech","fire_res","frost_res","storm_res","void_res","damage_inc","attack_inc","spell_inc","physical_inc","fire_inc","frost_inc","storm_inc","void_inc","penetration","ailment_chance","ailment_inc","health_inc","ward_inc"]
+const RATIOS := ["crit_chance","crit_multiplier","attack_speed","cast_speed","block","leech","fire_res","frost_res","storm_res","void_res","damage_inc","attack_inc","spell_inc","physical_inc","fire_inc","frost_inc","storm_inc","void_inc","penetration","ailment_chance","ailment_inc","health_inc","ward_inc","area_inc","recovery_inc","cost_reduction","physical_to_fire"]
 
 static func add(target: Dictionary, source: Dictionary) -> void:
 	for key in source:

@@ -50,3 +50,48 @@ static func sphere(parent: Node3D, radius: float, mat: Material, pos: Vector3) -
 	shape.radial_segments = 12
 	shape.rings = 6
 	return instance(parent, shape, mat, pos)
+
+static func textured(color:Color,texture:Texture2D,scale:=1.0,metallic:=0.0)->StandardMaterial3D:
+	var mat:=material(color,0.0,metallic)
+	mat.albedo_texture=texture
+	mat.uv1_scale=Vector3(scale,scale,scale)
+	mat.roughness=0.92
+	return mat
+
+# A small hand-shaped chamfered slate with planar top UV and faceted edges.
+# Reused by all courtyard flagstones as one MultiMesh.
+static func flagstone_mesh()->ArrayMesh:
+	var corners: Array[Vector2]=[Vector2(-0.49,-0.35),Vector2(-0.36,-0.48),Vector2(0.39,-0.47),Vector2(0.50,-0.33),Vector2(0.48,0.36),Vector2(0.34,0.49),Vector2(-0.36,0.47),Vector2(-0.50,0.31)]
+	var surface:=SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 8:
+		var j:=(i+1)%8
+		var a:=corners[i]*0.90
+		var b:=corners[j]*0.90
+		for point in [Vector2.ZERO,a,b]:
+			surface.set_normal(Vector3.UP)
+			surface.set_uv(point+Vector2(0.5,0.5))
+			surface.add_vertex(Vector3(point.x,0.055,point.y))
+		var edge_normal:=Vector3((a.x+b.x),0.60,(a.y+b.y)).normalized()
+		var verts:Array[Vector3]=[Vector3(a.x,0.055,a.y),Vector3(corners[i].x,0.006,corners[i].y),Vector3(corners[j].x,0.006,corners[j].y),Vector3(b.x,0.055,b.y)]
+		for index in [0,1,2,0,2,3]:
+			var v:=verts[index]
+			surface.set_normal(edge_normal)
+			surface.set_uv(Vector2(v.x+0.5,v.z+0.5))
+			surface.add_vertex(v)
+	return surface.commit()
+
+# Draped cloak / hanging banner, deliberately asymmetrical hem. Both faces render.
+static func cloth_panel(parent:Node3D,mat:StandardMaterial3D,pos:Vector3,width:float,height:float,lean:=0.22)->MeshInstance3D:
+	var surface:=SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var v:Array[Vector3]=[Vector3(-width*0.38,height*0.50,0),Vector3(width*0.38,height*0.50,0),Vector3(width*0.50,-height*0.44,lean),Vector3(width*0.20,-height*0.36,lean*1.15),Vector3(0,-height*0.51,lean),Vector3(-width*0.50,-height*0.43,lean*0.9)]
+	var middle:=Vector3(0,0,lean*0.24)
+	for i in v.size():
+		for point in [middle,v[i],v[(i+1)%v.size()]]:
+			surface.set_normal(Vector3(0,0,1))
+			surface.set_uv(Vector2(point.x/width+0.5,0.5-point.y/height))
+			surface.add_vertex(point)
+	var two_sided:=mat.duplicate() as StandardMaterial3D
+	two_sided.cull_mode=BaseMaterial3D.CULL_DISABLED
+	return instance(parent,surface.commit(),two_sided,pos)

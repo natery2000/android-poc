@@ -31,5 +31,19 @@ func _render() -> void:
 	if not await _capture("res://build/preview-stats.png"):
 		quit(1)
 		return
-	print("Game, item inspector and character statistics captured")
+	scene.hud.modal="skills"
+	scene.hud.skill_slot=1
+	scene.state.level=6
+	scene.state.links["lance"]=["fan","needle"]
+	if not await _capture("res://build/preview-skills.png"):
+		quit(1)
+		return
+	scene.hud.modal="talents"
+	scene.state.allocated=["origin","steel","veil","stride","clarity","hastecast"]
+	scene.state.points=3
+	scene.hud.talent_sel="archivist"
+	if not await _capture("res://build/preview-talents.png"):
+		quit(1)
+		return
+	print("Game, item inspector, character stats, skill links and talent graph captured")
 	quit(0)

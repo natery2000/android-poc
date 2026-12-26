@@ -23,38 +23,48 @@ func _ready() -> void:
 	add_child(collision)
 	visual=Node3D.new()
 	add_child(visual)
-	var steel:=GEO.material(Color("#a4a9a6"),0,0.35)
-	var shadow:=GEO.material(Color("#28323c"))
-	var leather:=GEO.material(Color("#6a4e3f"))
-	var gold:=GEO.material(Color("#caac72"),0,0.5)
-	var glow:=GEO.material(Color("#eac386"),0.35)
-	# Segmented armor and a tapered cloak silhouette.
-	GEO.cylinder(visual,0.34,0.69,steel,Vector3(0,1.04,0),8,0.47)
-	GEO.box(visual,Vector3(0.63,0.17,0.50),leather,Vector3(0,0.66,0))
-	GEO.box(visual,Vector3(0.64,0.11,0.56),gold,Vector3(0,0.74,0))
-	GEO.sphere(visual,0.28,steel,Vector3(0,1.59,0))
-	GEO.box(visual,Vector3(0.43,0.13,0.16),shadow,Vector3(0,1.60,-0.24))
-	GEO.box(visual,Vector3(0.08,0.36,0.12),gold,Vector3(0,1.65,-0.25))
-	var cloak:=GEO.box(visual,Vector3(0.66,1.0,0.13),shadow,Vector3(0,0.88,0.32))
-	cloak.rotation.x=-0.21
+	var steel:=GEO.material(Color("#797c78"),0,0.30)
+	var edge:=GEO.material(Color("#a19e90"),0,0.25)
+	var shadow:=GEO.material(Color("#30332f"))
+	var leather:=GEO.material(Color("#554133"))
+	var bronze:=GEO.material(Color("#8f7450"),0,0.35)
+	var cloth:=GEO.material(Color("#513b34"))
+	# Long mail coat, angular breastplate, nasal helm and wind-worn cloak.
+	GEO.cylinder(visual,0.26,0.76,shadow,Vector3(0,1.02,0),9,0.39)
+	GEO.cylinder(visual,0.29,0.50,steel,Vector3(0,1.12,-0.015),6,0.38)
+	GEO.box(visual,Vector3(0.12,0.48,0.055),edge,Vector3(0,1.11,-0.32))
 	for side in [-1.0,1.0]:
-		GEO.sphere(visual,0.25,gold,Vector3(side*0.52,1.25,0))
-		var arm:=GEO.cylinder(visual,0.14,0.53,steel,Vector3(side*0.59,0.96,0),8,0.19)
-		arm.rotation.z=side*0.17
+		var plate:=GEO.box(visual,Vector3(0.26,0.24,0.46),steel,Vector3(side*0.34,1.29,0))
+		plate.rotation.z=side*0.20
+		var shoulder:=GEO.box(visual,Vector3(0.25,0.09,0.46),edge,Vector3(side*0.35,1.39,0))
+		shoulder.rotation.z=side*0.20
+		var arm:=GEO.cylinder(visual,0.10,0.52,shadow,Vector3(side*0.44,0.98,0),7,0.14)
+		arm.rotation.z=side*0.13
+		GEO.box(visual,Vector3(0.21,0.32,0.23),steel,Vector3(side*0.47,0.87,-0.025))
 		var leg:=Node3D.new()
-		leg.position=Vector3(side*0.20,0.58,0)
+		leg.position=Vector3(side*0.16,0.63,0)
 		visual.add_child(leg)
-		GEO.cylinder(leg,0.13,0.43,shadow,Vector3(0,-0.22,0),8,0.18)
-		GEO.box(leg,Vector3(0.27,0.23,0.38),steel,Vector3(0,-0.44,-0.06))
+		GEO.cylinder(leg,0.11,0.47,shadow,Vector3(0,-0.22,0),7,0.14)
+		GEO.box(leg,Vector3(0.18,0.29,0.22),steel,Vector3(0,-0.29,-0.04))
+		GEO.box(leg,Vector3(0.22,0.18,0.34),leather,Vector3(0,-0.49,-0.05))
 		legs.append(leg)
+	GEO.box(visual,Vector3(0.57,0.11,0.47),leather,Vector3(0,0.69,0))
+	GEO.box(visual,Vector3(0.14,0.13,0.07),bronze,Vector3(0,0.69,-0.25))
+	GEO.cylinder(visual,0.22,0.34,steel,Vector3(0,1.57,0),8,0.17)
+	GEO.cylinder(visual,0.17,0.17,edge,Vector3(0,1.82,0),8,0.015)
+	GEO.box(visual,Vector3(0.34,0.055,0.07),shadow,Vector3(0,1.62,-0.215))
+	GEO.box(visual,Vector3(0.055,0.29,0.08),edge,Vector3(0,1.64,-0.239))
+	GEO.cloth_panel(visual,cloth,Vector3(0,0.84,0.24),0.72,1.07,0.29)
 	sword=Node3D.new()
-	sword.position=Vector3(0.68,0.88,-0.1)
+	sword.position=Vector3(0.51,0.88,-0.09)
 	visual.add_child(sword)
-	var blade:=GEO.box(sword,Vector3(0.15,0.12,0.94),steel,Vector3(0,0,-0.50))
-	blade.rotation.y=-0.08
-	GEO.box(sword,Vector3(0.38,0.10,0.12),gold,Vector3(0,0,-0.09))
-	GEO.box(sword,Vector3(0.11,0.11,0.24),leather,Vector3(0,0,0.07))
-	GEO.sphere(sword,0.095,glow,Vector3(0,0,0.19))
+	GEO.box(sword,Vector3(0.115,0.055,0.91),edge,Vector3(0,0,-0.55))
+	var tip:=GEO.cylinder(sword,0.083,0.17,edge,Vector3(0,0,-1.09),4,0.0)
+	tip.rotation.x=-PI/2
+	GEO.box(sword,Vector3(0.045,0.06,0.88),steel,Vector3(0,0.015,-0.55))
+	GEO.box(sword,Vector3(0.37,0.075,0.09),bronze,Vector3(0,0,-0.09))
+	GEO.box(sword,Vector3(0.10,0.09,0.23),leather,Vector3(0,0,0.07))
+	GEO.cylinder(sword,0.08,0.075,bronze,Vector3(0,0,0.21),6).rotation.x=PI/2
 
 func face(dir: Vector3) -> void:
 	if dir.length_squared()>0.001:

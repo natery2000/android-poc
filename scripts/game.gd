@@ -9,6 +9,7 @@ const ITEMS = preload("res://scripts/models/items.gd")
 const COMBAT = preload("res://scripts/models/combat.gd")
 const SAVE_PATH := "user://gravenwake-v1.json" # Same path so schema-1 saves migrate in place.
 const CONDITIONS = preload("res://scripts/models/conditions.gd")
+const BOOK=preload("res://scripts/models/skillbook.gd")
 signal hit_resolved(event:Dictionary)
 var player_conditions=CONDITIONS.new()
 var ward:=0.0
@@ -48,7 +49,7 @@ func _ready() -> void:
 	_build_lighting()
 	camera=Camera3D.new()
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-	camera.size=16.5
+	camera.size=16.0
 	camera.current=true
 	add_child(camera)
 	var layer:=CanvasLayer.new()
@@ -59,6 +60,9 @@ func _ready() -> void:
 	hud.ability_requested.connect(_cast)
 	hud.inventory_action.connect(_inventory_action)
 	hud.talent_requested.connect(_allocate)
+	hud.talent_refund_requested.connect(_refund)
+	hud.skill_bind_requested.connect(_bind_skill)
+	hud.support_requested.connect(_toggle_support)
 	hud.restart_requested.connect(_restart)
 	flash_material=GEO.material(Color("#d5bd8c"),0.8)
 	bolt_material=GEO.material(Color("#ef9d53"),1.5)
@@ -70,23 +74,23 @@ func _build_lighting() -> void:
 	var ambient:=WorldEnvironment.new()
 	var environment:=Environment.new()
 	environment.background_mode=Environment.BG_COLOR
-	environment.background_color=Color("#121b22")
+	environment.background_color=Color("#201e1b")
 	environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color=Color("#bec8ce")
-	environment.ambient_light_energy=0.78
+	environment.ambient_light_color=Color("#c4b9a7")
+	environment.ambient_light_energy=0.71
 	ambient.environment=environment
 	add_child(ambient)
 	var light:=DirectionalLight3D.new()
 	light.rotation_degrees=Vector3(-58,-32,0)
-	light.light_color=Color("#ffe5c3")
-	light.light_energy=1.12
+	light.light_color=Color("#e9cda5")
+	light.light_energy=0.96
 	light.shadow_enabled=true
 	light.directional_shadow_max_distance=42
 	add_child(light)
 	var fill:=DirectionalLight3D.new()
 	fill.rotation_degrees=Vector3(-32,146,0)
-	fill.light_color=Color("#9fb6d7")
-	fill.light_energy=0.38
+	fill.light_color=Color("#a4a9a3")
+	fill.light_energy=0.28
 	add_child(fill)
 
 func _build_zone() -> void:
@@ -135,8 +139,8 @@ func _build_zone() -> void:
 
 func _camera_follow(weight:float) -> void:
 	var target:Vector3=hero.global_position+Vector3(0,0,-1.6)
-	camera.position=camera.position.lerp(target+Vector3(0,17,14),weight)
-	camera.look_at(Vector3(camera.position.x,camera.position.y-17,camera.position.z-14),Vector3.UP)
+	camera.position=camera.position.lerp(target+Vector3(0,15,17),weight)
+	camera.look_at(Vector3(camera.position.x,camera.position.y-15,camera.position.z-17),Vector3.UP)
 
 func _process(delta:float) -> void:
 	if is_instance_valid(hero):
@@ -173,7 +177,7 @@ func _physics_process(delta:float) -> void:
 	hp=minf(stats.max_health,hp+delta*float(stats.life_regen))
 	ward_delay=maxf(0,ward_delay-delta)
 	if ward_delay<=0: ward=minf(stats.ward,ward+float(stats.ward)*delta*0.32)
-	for id in COMBAT.SKILLS:
+	for id in ["arc","lance","rime","storm","dash","tonic"]:
 		var key:int={"arc":KEY_1,"lance":KEY_2,"rime":KEY_3,"storm":KEY_4,"dash":KEY_SPACE,"tonic":KEY_Q}[id]
 		if hud.is_held(id) or Input.is_physical_key_pressed(key):
 			_cast(id)
@@ -200,93 +204,132 @@ func _nearest(radius:float) -> Variant:
 func _flat_dir(a:Vector3,b:Vector3) -> Vector3:
 	return Vector3(b.x-a.x,0,b.z-a.z).normalized()
 
-func _cast(id:String) -> void:
-	if not COMBAT.SKILLS.has(id) or transitioning or hp<=0 or hud.modal!="":
-		return
+func _cast(action:String)->void:
+	var id:String=state.action_skill(action)
+	if not COMBAT.SKILLS.has(id) or transitioning or hp<=0 or hud.modal!="": return
+	if id not in ["tonic","dash"] and id not in state.loadout: return
 	var skill:Dictionary=COMBAT.SKILLS[id]
-	if float(cooldowns.get(id,0))>0 or focus<float(skill.cost):
-		return
-	if id=="tonic" and (tonics<=0 or hp>=stats.max_health-0.1):
-		return
-	focus-=float(skill.cost)
-	cooldowns[id]=COMBAT.cooldown(id,stats)
+	var plan:Dictionary=state.skill_profile(id,stats)
+	if float(cooldowns.get(id,0))>0 or focus<float(plan.cost): return
+	if id=="tonic" and (tonics<=0 or hp>=stats.max_health-0.1): return
+	focus-=float(plan.cost)
+	cooldowns[id]=plan.cooldown
 	var direction:Vector3=hero.aim
-	var target=_nearest(float(skill.range))
+	var target=_nearest(float(plan.range))
 	if target!=null:
-		direction=_flat_dir(hero.position,target.position)
-	if id=="arc":
-		hero.strike(direction)
-		_pulse(hero.position,3.1,Color("#e8d3a6"))
-		for enemy in enemies.duplicate():
-			if _distance(hero.position,enemy.position)<=float(skill.range):
-				var heading:=_flat_dir(hero.position,enemy.position)
-				if direction.dot(heading)>-0.1:
-					_hit(enemy,id)
-	elif id=="lance":
-		hero.strike(direction)
-		var node:=Node3D.new()
-		zone.add_child(node)
-		node.position=hero.position+Vector3(0,0.85,0)+direction*0.65
-		GEO.sphere(node,0.20,bolt_material,Vector3.ZERO)
-		var tail:=GEO.box(node,Vector3(0.13,0.13,0.82),bolt_material,Vector3(0,0,0.38))
-		node.rotation.y=atan2(-direction.x,-direction.z)
-		tail.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		projectiles.append({"node":node,"direction":direction,"remaining":1.25,"source":stats.duplicate(true),"packet":COMBAT.packet(id,stats)})
+		var aimed:=_flat_dir(hero.position,target.position)
+		if aimed.length_squared()>0.001: direction=aimed
+	if id=="tonic":
+		tonics-=1
+		hp=minf(stats.max_health,hp+stats.max_health*0.45)
+		_pulse(hero.position,1.8,Color("#83d8cd"))
 	elif id=="dash":
 		if hero.move_input.length()>0.15:
 			direction=Vector3(hero.move_input.x,0,hero.move_input.y).normalized()
 		hero.begin_dash(direction)
 		_pulse(hero.position,1.55,Color("#83d8cd"))
 		for enemy in enemies.duplicate():
-			if _distance(hero.position,enemy.position)<2.1:
-				_hit(enemy,id)
-	elif id=="rime":
+			if _distance(hero.position,enemy.position)<2.1*_area_scale(plan,skill):
+				_hit_plan(enemy,plan)
+	elif "projectile" in skill.tags:
 		hero.strike(direction)
-		_pulse(hero.position,float(skill.range),Color("#94d6ef"))
-		for enemy in enemies.duplicate():
-			if _distance(hero.position,enemy.position)<=float(skill.range):
-				_hit(enemy,id)
-	elif id=="storm":
+		_spawn_volley(plan,direction)
+	elif "chain" in skill.tags:
 		hero.strike(direction)
-		var visited:Array=[]
+		var seen:Dictionary={}
 		var origin:Vector3=hero.position
-		for i in 3:
-			var closest:Variant=null
-			var limit:float=float(skill.range) if i==0 else 5.0
-			for enemy in enemies:
-				var distance:=_distance(origin,enemy.position)
-				if enemy not in visited and distance<=limit:
-					closest=enemy
-					limit=distance
+		for i in int(plan.chain)+1:
+			var closest=_chain_target(origin,float(plan.range) if i==0 else 5.0,seen)
 			if closest==null: break
-			visited.append(closest)
+			seen[closest.get_instance_id()]=true
 			_beam(origin,closest.position)
 			origin=closest.position
-			_hit(closest,id,pow(0.88,i))
+			_hit_plan(closest,plan,pow(0.88,i))
 	else:
-		tonics-=1
-		hp=minf(stats.max_health,hp+stats.max_health*0.45)
-		_pulse(hero.position,1.8,Color("#83d8cd"))
-	if OS.is_debug_build() and id in ["rime","storm"]: print("GRAVENWAKE_SKILL ",id)
+		hero.strike(direction)
+		var color:Color={"arc":Color("#d8ba9c"),"rime":Color("#94d6ef"),"cinder":Color("#d98e54"),"maul":Color("#a59684")}.get(id,Color("#dbb891"))
+		_pulse(hero.position,float(plan.range),color)
+		for enemy in enemies.duplicate():
+			if _distance(hero.position,enemy.position)>float(plan.range): continue
+			if id=="arc" and direction.dot(_flat_dir(hero.position,enemy.position))<=-0.1: continue
+			_hit_plan(enemy,plan)
+	if OS.is_debug_build() and id in ["rime","storm","barbs","gloam","maul","cinder"]: print("GRAVENWAKE_SKILL ",id)
 	if not cast_logged:
 		cast_logged=true
 		if OS.is_debug_build(): print("GRAVENWAKE_CAST")
 
-func _update_projectiles(delta:float) -> void:
+func _area_scale(plan:Dictionary,skill:Dictionary)->float:
+	return float(plan.range)/maxf(0.01,float(skill.range))
+
+func _chain_target(origin:Vector3,radius:float,seen:Dictionary):
+	var closest:Variant=null
+	var limit:=radius
+	for enemy in enemies:
+		var distance:=_distance(origin,enemy.position)
+		if enemy.active and not seen.has(enemy.get_instance_id()) and distance<limit:
+			closest=enemy
+			limit=distance
+	return closest
+
+func _spawn_volley(plan:Dictionary,direction:Vector3)->void:
+	var seen:Dictionary={}
+	var count:int=plan.projectiles
+	var color:Color={"lance":Color("#ef9d53"),"barbs":Color("#b6caaa"),"gloam":Color("#ae80d4")}.get(plan.id,Color("#ef9d53"))
+	var material:=GEO.material(color,0.85)
+	for i in count:
+		var heading:=direction.rotated(Vector3.UP,(float(i)-float(count-1)*0.5)*0.18).normalized()
+		var node:=Node3D.new()
+		zone.add_child(node)
+		node.position=hero.position+Vector3(0,0.85,0)+heading*0.65
+		GEO.sphere(node,0.16,material,Vector3.ZERO)
+		var tail:=GEO.box(node,Vector3(0.09,0.09,0.8),material,Vector3(0,0,0.38))
+		node.rotation.y=atan2(-heading.x,-heading.z)
+		tail.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		projectiles.append({"node":node,"direction":heading,"remaining":float(plan.range)/17.0,"plan":plan,"seen":seen,"pierce":plan.pierce,"chain":plan.chain,"factor":1.0})
+
+func _update_projectiles(delta:float)->void:
 	for i in range(projectiles.size()-1,-1,-1):
 		var p:Dictionary=projectiles[i]
 		var node:Node3D=p.node
+		var before:=node.position
 		node.position+=p.direction*17.0*delta
 		p.remaining=float(p.remaining)-delta
 		var consumed:=false
-		for enemy in enemies.duplicate():
-			if _distance(node.position,enemy.position)<0.9:
-				_hit(enemy,"lance",1.0,p.source,p.packet)
-				consumed=true
-				break
+		var first:Variant=null
+		var first_distance:=INF
+		var a:=Vector2(before.x,before.z)
+		var b:=Vector2(node.position.x,node.position.z)
+		for enemy in enemies:
+			if p.seen.has(enemy.get_instance_id()): continue
+			var point:=Vector2(enemy.position.x,enemy.position.z)
+			var closest:=Geometry2D.get_closest_point_to_segment(point,a,b)
+			var distance:=point.distance_to(a)
+			if point.distance_to(closest)<0.86 and distance<first_distance:
+				first=enemy
+				first_distance=distance
+		if first!=null:
+			var at:Vector3=first.position
+			p.seen[first.get_instance_id()]=true
+			_hit_plan(first,p.plan,float(p.factor))
+			if int(p.pierce)>0:
+				p.pierce-=1
+			elif int(p.chain)>0:
+				var next=_chain_target(at,5.5,p.seen)
+				if next==null: consumed=true
+				else:
+					p.chain-=1
+					p.factor=float(p.factor)*0.88
+					p.direction=_flat_dir(at,next.position)
+					node.position=at+Vector3(0,0.8,0)+p.direction*0.35
+					node.rotation.y=atan2(-p.direction.x,-p.direction.z)
+					p.remaining=maxf(float(p.remaining),0.38)
+			else: consumed=true
 		if consumed or p.remaining<=0 or absf(node.position.x)>WORLD.HALF_X or absf(node.position.z)>WORLD.HALF_Z:
 			node.queue_free()
 			projectiles.remove_at(i)
+
+func _hit_plan(enemy,plan:Dictionary,factor:=1.0)->void:
+	_hit(enemy,plan.id,factor,plan.source,plan.packet,float(plan.ailment))
 
 func _update_enemies(delta:float) -> void:
 	for enemy in enemies.duplicate():
@@ -331,7 +374,7 @@ func _apply_player_damage(amount:float)->void:
 		hud.modal="death"
 		_save()
 
-func _hit(enemy,id:String,factor:=1.0,source:Dictionary={},snapshot:Dictionary={})->void:
+func _hit(enemy,id:String,factor:=1.0,source:Dictionary={},snapshot:Dictionary={},ailment_override:=-1.0)->void:
 	if not is_instance_valid(enemy) or not enemy.active: return
 	var attacker:Dictionary=stats if source.is_empty() else source
 	var components:Dictionary=COMBAT.packet(id,attacker) if snapshot.is_empty() else snapshot.duplicate()
@@ -344,6 +387,7 @@ func _hit(enemy,id:String,factor:=1.0,source:Dictionary={},snapshot:Dictionary={
 		_float_text(enemy.position+Vector3(0,2.1,0),"MISS",Color("#b9b9b9"))
 		return
 	if result.amount<=0: return
+	enemy.last_skill=id
 	var dealt:float=minf(float(enemy.hp),result.amount)
 	var died:bool=enemy.damage(result.amount)
 	hp=minf(stats.max_health,hp+dealt*float(attacker.get("leech",0)))
@@ -356,7 +400,7 @@ func _hit(enemy,id:String,factor:=1.0,source:Dictionary={},snapshot:Dictionary={
 	if died:
 		_kill(enemy)
 	else:
-		var applied:Array[String]=enemy.conditions.apply_hit(result,float(COMBAT.SKILLS[id].ailment)+float(attacker.get("ailment_chance",0)),float(attacker.get("ailment_inc",0)),rng)
+		var applied:Array[String]=enemy.conditions.apply_hit(result,ailment_override if ailment_override>=0 else float(COMBAT.SKILLS[id].ailment)+float(attacker.get("ailment_chance",0)),float(attacker.get("ailment_inc",0)),rng)
 		for condition in applied:
 			_float_text(enemy.position+Vector3(0,2.7,0),CONDITIONS.LABELS[condition],CONDITIONS.COLORS[condition])
 
@@ -366,6 +410,8 @@ func _kill(enemy)->void:
 	var position:Vector3=enemy.position
 	var boss:bool=enemy.kind=="guardian"
 	var levels:int=state.award_xp(enemy.reward+state.depth-1)
+	for id in state.award_mastery(enemy.last_skill):
+		hud.note(COMBAT.SKILLS[id].name+" mastery "+str(state.skill_rank(id)))
 	state.dust+=2 if boss else 1
 	if boss:
 		state.shards+=2
@@ -375,6 +421,9 @@ func _kill(enemy)->void:
 	if levels>0:
 		_recalculate(true)
 		hud.note("Level %d — talent point earned" % state.level)
+		for def in BOOK.ACTIVE:
+			if int(def.level)>state.level-levels and int(def.level)<=state.level:
+				hud.note("Learned "+COMBAT.SKILLS[def.id].name)
 	if kills%4==0:
 		tonics=mini(3,tonics+1)
 	if boss or kills==1 or rng.randf()<0.65:
@@ -485,6 +534,25 @@ func _allocate(id:String) -> void:
 		_recalculate()
 		_save()
 		hud.note("Talent unlocked")
+		if OS.is_debug_build(): print("GRAVENWAKE_TALENT ",id)
+
+func _refund(id:String)->void:
+	if state.refund_talent(id):
+		_recalculate()
+		_save()
+		hud.note("Talent refunded")
+
+func _bind_skill(index:int,id:String)->void:
+	if state.bind_skill(index,id):
+		_save()
+		hud.note(COMBAT.SKILLS[id].name+" assigned")
+		if OS.is_debug_build(): print("GRAVENWAKE_BIND ",id)
+
+func _toggle_support(skill:String,support:String)->void:
+	if state.toggle_support(skill,support):
+		_save()
+		hud.note("Support links updated")
+		if OS.is_debug_build(): print("GRAVENWAKE_LINK ",skill," ",support)
 
 func _advance() -> void:
 	state.depth+=1
@@ -512,7 +580,8 @@ func _refresh_hud() -> void:
 	hud.tonics=tonics
 	hud.total=total
 	hud.alive=enemies.size()
-	hud.cooldowns=cooldowns
+	hud.cooldowns.clear()
+	for action in ["arc","lance","rime","storm","dash","tonic"]: hud.cooldowns[action]=cooldowns.get(state.action_skill(action),0.0)
 	hud.gate_open=gate_open
 	hud.minimap_player=Vector2(hero.position.x,hero.position.z)
 	hud.minimap_enemies.clear()
