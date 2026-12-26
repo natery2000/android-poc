@@ -49,8 +49,23 @@ sleep 1
 adb shell pidof "$package"
 adb shell dumpsys activity activities > build/emulator-smoke/activities.txt
 grep -E "mResumedActivity.*$package" build/emulator-smoke/activities.txt
-adb exec-out screencap -p > build/emulator-smoke/launch.png
-python3 tests/check_scene_image.py build/emulator-smoke/launch.png
+# Initialization can precede the first actual frame by several seconds on
+# software-rendered emulators due to shader compilation. Don't accept a splash
+# screen or change the pixel threshold; wait for genuine gameplay rendering.
+rendered=false
+for ((i=0; i<45; i++)); do
+  adb exec-out screencap -p > build/emulator-smoke/launch.png
+  if python3 tests/check_scene_image.py build/emulator-smoke/launch.png > build/emulator-smoke/pixel-check.txt 2>&1; then
+    cat build/emulator-smoke/pixel-check.txt
+    rendered=true
+    break
+  fi
+  sleep 1
+done
+if [[ "$rendered" != true ]]; then
+  cat build/emulator-smoke/pixel-check.txt >&2
+  exit 1
+fi
 
 # The application uses a 1280x720 landscape canvas. Convert joystick coordinates
 # into the real emulator screenshot dimensions instead of hardcoding a device size.
