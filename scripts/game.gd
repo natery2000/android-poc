@@ -148,20 +148,20 @@ func _build_lighting() -> void:
 	environment.background_color=Color.BLACK
 	environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color=Color("#b8c4cb")
-	environment.ambient_light_energy=0.37
+	environment.ambient_light_energy=0.64
 	ambient.environment=environment
 	add_child(ambient)
 	var light:=DirectionalLight3D.new()
 	light.rotation_degrees=Vector3(-58,-32,0)
 	light.light_color=Color("#e6d7c4")
-	light.light_energy=1.15
+	light.light_energy=1.45
 	light.shadow_enabled=true
 	light.directional_shadow_max_distance=42
 	add_child(light)
 	var fill:=DirectionalLight3D.new()
 	fill.rotation_degrees=Vector3(-32,146,0)
 	fill.light_color=Color("#9eafc4")
-	fill.light_energy=0.23
+	fill.light_energy=0.32
 	add_child(fill)
 
 func _build_zone() -> void:

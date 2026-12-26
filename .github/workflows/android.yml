@@ -45,7 +45,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y xvfb
           fi
-          timeout 240s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot --resolution 1280x720 --script tests/render_preview.gd -- --test 2>&1 | tee build/render.log
+          timeout 240s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot --audio-driver Dummy --resolution 1280x720 --script tests/render_preview.gd -- --test 2>&1 | tee build/render.log
           if grep -E "SCRIPT ERROR|SHADER ERROR|Shader compilation failed" build/render.log; then exit 1; fi
           test -s build/preview.png
           test -s build/preview-item.png

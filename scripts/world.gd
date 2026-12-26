@@ -479,9 +479,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 		material.uv1_triplanar=true
 		material.uv1_world_triplanar=true
 		material.uv1_scale=Vector3(0.29,0.29,0.29)
-	# Distant, sunken terrain gives the map physical depth rather than abruptly
-	# ending at a flat black edge. It is deliberately much darker than walkable ground.
-	pass # Outside the floor contour is true black void.
+	# Outside the floor contour is true black void.
 	# The base slab is physics-only outside the mapped floor.
 	var collision:=StaticBody3D.new()
 	add_child(collision)
