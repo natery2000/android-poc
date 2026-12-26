@@ -263,7 +263,8 @@ wait_for_marker "GRAVENWAKE_PROFILE 1" 60
 adb exec-out run-as "$package" cat "$save_path" > build/emulator-smoke/profile-return.json
 # Switching through Godot JSON parsing can normalize decimal spellings by
 # a floating-point ULP (e.g. 3.7720000000000002 -> 3.772). Compare the save
-# recursively, preserving every non-float exactly and using a tolerance far
+# recursively, preserving every non-number exactly (JSON int/float spellings may differ)
+# and using a tolerance far
 # below the game's 0.001 item roll precision for floats.
 python3 - <<'PY2'
 import json,math
@@ -276,8 +277,8 @@ def same(a,b,path="$"):
     elif isinstance(a,list):
         assert isinstance(b,list) and len(a)==len(b), path
         for i,(x,y) in enumerate(zip(a,b)): same(x,y,path+f"[{i}]")
-    elif isinstance(a,float):
-        assert isinstance(b,(int,float)) and math.isclose(a,b,rel_tol=0,abs_tol=1e-12), (path,a,b)
+    elif type(a) is float or type(b) is float:
+        assert type(a) in (int,float) and type(b) in (int,float) and math.isclose(a,b,rel_tol=0,abs_tol=1e-12), (path,a,b)
     else:
         assert type(a)==type(b) and a==b, (path,a,b)
 same(before,after)
