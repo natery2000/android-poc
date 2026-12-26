@@ -248,6 +248,9 @@ func _run()->void:
 	var distinct:Dictionary={}
 	var styles:Dictionary={}
 	var polygon_count:=0
+	var orthogonal_count:=0
+	var themes:Dictionary={}
+	var castle_count:=0
 	for seed_value in range(1,65):
 		for route in 3:
 			var depth:=1+seed_value%16
@@ -261,7 +264,13 @@ func _run()->void:
 			check(map.hunt_positions.size()==(3 if map.league_flags.hunt else 0),"optional hunt cadence")
 			check(map.fault_positions.size()==(3 if map.league_flags.gravefault else 0),"optional gravefault cadence")
 			check(map.room_shapes.size()==map.rooms.size(),"varied room footprint catalog")
-			if not map.geometry.is_empty():
+			themes[map.biome.id]=true
+			if map.geometry.is_empty():
+				orthogonal_count+=1
+				if map.biome.id=="keep":
+					castle_count+=1
+					check(map.layout_style=="Fortified halls" and map.room_shapes.values().all(func(shape): return shape in [0,5,6]),"keep uses intentional rectangular architecture")
+			else:
 				polygon_count+=1
 				styles[map.layout_style]=true
 				check(not Geometry2D.triangulate_polygon(map.geometry).is_empty(),"continuous floor triangulates")
@@ -288,6 +297,11 @@ func _run()->void:
 			var grid:=DUNGEONS.navigation(map.tiles)
 			var grid_path:=grid.get_id_path(start,gate)
 			check(map.tiles.has(start) and map.tiles.has(gate) and not grid_path.is_empty(),"start and exit reachable")
+			var exit_direction:Vector2=map.exit_dir
+			var landing:Vector3=map.gate-Vector3(exit_direction.x,0,exit_direction.y)*2.7
+			for step_index in range(6):
+				var point:Vector3=landing.lerp(map.gate,float(step_index)/5.0)
+				check(DUNGEONS.line_open(map.tiles,point,point) if map.geometry.is_empty() else Geometry2D.is_point_in_polygon(Vector2(point.x,point.z),map.geometry),"full-clear teleport landing and path to exit on real floor")
 			var frontier:Array[Vector2i]=[start]
 			var seen:Dictionary={start:true}
 			while not frontier.is_empty():
@@ -308,7 +322,16 @@ func _run()->void:
 			check(bosses==1 and elites>=1+int(map.risk.elites),"elite budget and one guardian")
 			check(DUNGEONS.line_open(map.tiles,map.start,map.start) and not DUNGEONS.line_open(map.tiles,map.start,Vector3(30,0,30)),"wall LOS blocks outside layout")
 	check(distinct.size()>8,"varied room graph")
-	check(polygon_count>=185 and styles.size()==3,"all three organic map families generated reliably")
+	check(polygon_count>70 and orthogonal_count>40 and styles.size()==3 and themes.size()==7 and castle_count>0,"organic and architectural map families vary")
+	# Holding the expedition identity constant must hold the entire map
+	# plan constant, even when selecting a different chart tier or risk.
+	for sample in range(1,21):
+		var expedition:=sample+1
+		var layout_base:=DUNGEONS.generate(79123+sample*53,1,expedition,0)
+		var layout_high:=DUNGEONS.generate(79123+sample*53,16,expedition,2)
+		for layout_key in ["biome","rooms","edges","room_shapes","room_centers","geometry","tiles","edge_paths","start","gate","boss_room","exit_room","exit_dir","exit_lock","league_flags","loom_pos","hunt_positions","fault_rooms","fault_paths","layout_style"]:
+			check(layout_base[layout_key]==layout_high[layout_key],"layout unchanged by tier and route: "+layout_key)
+		check(layout_high.spawn.size()>layout_base.spawn.size() and layout_high.risk.health>layout_base.risk.health,"difficulty and density still scale independently")
 	var appearances:Dictionary={"oath":0,"hunt":0,"gravefault":0,"loom":0}
 	for i in 1000:
 		var flags:=DUNGEONS.league_flags(71911+i*337,i%16+1,i)
@@ -709,6 +732,11 @@ func _run()->void:
 		e.hp=0.1
 		scene._hit(e,"lance")
 	check(scene.gate_open and scene.enemies.is_empty(),"map gate opens")
+	check(scene._can_teleport_end(),"full clear unlocks teleport")
+	var full_clear_drops:int=scene.drops.size()
+	scene._teleport_end()
+	check(not scene.in_hideout and scene._distance(scene.hero.position,scene.world.gate_pos)>1.65 and scene._distance(scene.hero.position,scene.world.gate_pos)<3.2 and scene.world.point_open(scene.hero.position),"teleport lands inside safe exit chamber without immediately leaving")
+	check(scene.drops.size()==full_clear_drops and scene.hero.velocity==Vector3.ZERO,"teleport preserves loot and clears movement")
 	check(scene.state.sigils>=1 and scene.state.map_unlocked==2 and scene.state.chart_count(2)>=1,"guardian and completion pay currency and next chart")
 	scene.hero.position=scene.world.gate_pos
 	scene._physics_process(0.01)
@@ -718,7 +746,7 @@ func _run()->void:
 	scene.hud.modal="maps"
 	while true:
 		var flags:=DUNGEONS.league_flags(scene.state.run_seed,2,2)
-		if flags.oath and flags.hunt and flags.gravefault: break
+		if flags.oath and flags.hunt and flags.gravefault and DUNGEONS.map_theme(scene.state.run_seed,2).style>=0: break
 		scene.state.run_seed+=1
 	scene._enter_map(2,2)
 	check(scene.hud.modal=="loading" and scene.transitioning,"map entry acknowledges loading")
@@ -742,6 +770,9 @@ func _run()->void:
 	check(scene.boss_defeated and not scene.gate_open,"guardian alone does not complete map")
 	while scene.kills<scene.world.required_kills: scene._kill(scene.enemies[0])
 	check(scene.gate_open and not scene.enemies.is_empty(),"75 percent quota and guardian open gate")
+	var partial_position:Vector3=scene.hero.position
+	scene._teleport_end()
+	check(not scene._can_teleport_end() and scene.hero.position==partial_position,"no teleport at partial clear")
 	check(scene.world.exit_barrier.collision_layer==0 and not scene.world.exit_barrier.visible,"gate barrier removed with objectives")
 	check(scene.state.map_unlocked==3 and scene.state.chart_count(3)>=1,"completion unlocks next tier")
 
@@ -775,6 +806,9 @@ func _run()->void:
 		scene.hero.position=at
 		scene._update_hunt()
 	check(scene.hunt_traces.size()==3 and is_instance_valid(scene.hunt_quarry) and scene._distance(scene.hero.position,scene.hunt_quarry.position)>8,"three signs reveal distant quarry without menu")
+	for e in scene.enemies.duplicate():
+		if e.encounter=="normal": scene._kill(e)
+	check(not scene._can_teleport_end(),"living quarry blocks shortcut even after full normal clear")
 	var quota:int=scene.kills
 	scene._kill(scene.hunt_quarry)
 	check(scene.hunt_done and scene.state.hunt_marks==1 and scene.kills==quota and scene.state.oath_cache.size()==4,"quarry rewards independent of map clear quota")
@@ -783,14 +817,20 @@ func _run()->void:
 	for e in scene.enemies.duplicate():
 		if e.encounter=="normal" and scene._distance(e.position,scene.hero.position)<6.5: scene._kill(e)
 	scene._oath_action("loom_risk",-1)
-	check(scene.loom_active,"Loom starts after local clear")
+	check(scene.loom_active and not scene._can_teleport_end(),"Loom starts after local clear and blocks shortcut")
 	scene._update_loom(1.1)
 	for e in scene.enemies.duplicate():
 		if e.encounter=="loom": scene._kill(e)
 	scene._update_loom(4.0)
+	check(scene.loom_wave==2 and near(scene.loom_progress,0.45) and scene.loom_remaining==5,"final weave starts at 45 percent")
+	scene.hero.position=scene.world.start_pos
 	for e in scene.enemies.duplicate():
-		if e.encounter=="loom": scene._kill(e)
-	scene._update_loom(4.0)
+		if e.encounter=="loom":
+			var loom_before:float=scene.loom_progress
+			scene._kill(e)
+			scene._update_loom(0.01)
+			check(scene.loom_progress>loom_before,"final weave bar advances with each kill even outside charge radius")
+	scene._update_loom(0.01)
 	check(scene.loom_done and scene.state.loom_threads==2 and scene.state.oath_cache.size()==5,"overcharged loom auto-banks two threads")
 	check(scene.world.fault_channels.size()==2 and not scene.world.fault_channels[0].visible,"fault trails initially dormant")
 	var site_index:=0
@@ -808,6 +848,9 @@ func _run()->void:
 		if site_index<2: check(scene.world.fault_channels[site_index].visible and scene.world.fault_markers[site_index+1].visible,"wave clear exposes contiguous trail and next marker")
 		site_index+=1
 	check(scene.fault_done and scene.state.fault_wins==1 and scene.state.oath_cache.size()==6,"three gravefault sites seal and reward once")
+	check(scene._can_teleport_end(),"clearing all active encounters unlocks shortcut")
+	scene._teleport_end()
+	check(scene.world.point_open(scene.hero.position) and scene._distance(scene.hero.position,scene.world.gate_pos)>1.65 and scene._distance(scene.hero.position,scene.world.gate_pos)<3.2,"angled exit teleport is safe")
 	var exp:int=scene.state.expedition
 	scene.hero.position=scene.world.gate_pos
 	scene._request_home(false)
@@ -821,7 +864,7 @@ func _run()->void:
 	await process_frame
 	check(scene.in_arena and not scene.in_hideout and scene.world.arena_mode and scene.state.oath_seals==0 and scene.state.expedition==exp,"Belfry enters directly from refuge")
 	var pinnacle=scene.arena_boss
-	check(pinnacle!=null and pinnacle.boss_style=="bellkeeper" and pinnacle.max_hp>1000,"pinnacle boss distinct stats")
+	check(pinnacle!=null and pinnacle.boss_style=="bellkeeper" and near(pinnacle.max_hp,145.0*(1.0+0.20*(scene.arena_level-1))*42.0),"pinnacle boss distinct stats")
 	if pinnacle!=null:
 		pinnacle._prepare_attack(scene.hero.position,Vector3.FORWARD)
 		var radius1:float=pinnacle.strike_radius
@@ -852,7 +895,7 @@ func _run()->void:
 	await process_frame
 	check(scene.in_arena and scene.arena_kind=="hart" and scene.state.hunt_marks==0 and scene.arena_level==10,"Winter Court portal consumes marks")
 	var hart=scene.arena_boss
-	check(hart!=null and hart.boss_style=="hart","Hart boss separate encounter")
+	check(hart!=null and hart.boss_style=="hart" and near(hart.max_hp,145.0*(1.0+0.20*(scene.arena_level-1))*39.0),"Hart tenfold life")
 	if hart!=null:
 		hart._prepare_attack(Vector3(0,0,-2),Vector3.FORWARD)
 		hart._prepare_attack(Vector3(0,0,-2),Vector3.FORWARD)
@@ -882,6 +925,7 @@ func _run()->void:
 	await process_frame
 	check(scene.in_arena and scene.arena_kind=="threadless" and scene.state.loom_threads==0,"Vault portal consumes six threads")
 	var threadless=scene.arena_boss
+	check(threadless!=null and near(threadless.max_hp,145.0*(1.0+0.20*(scene.arena_level-1))*46.0),"Threadless tenfold life")
 	for phase in range(1,3):
 		check(not scene._deal_enemy_damage(threadless,999999) and threadless.shielded and scene.arena_phase==phase,"Threadless tethers block phase skip")
 		for e in scene.enemies.duplicate():

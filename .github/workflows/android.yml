@@ -57,6 +57,8 @@ jobs:
           test -s build/preview-talents.png
           test -s build/preview-salvage.png
           test -s build/preview-dungeon.png
+          test -s build/preview-keep.png
+          test -s build/preview-teleport.png
           test -s build/preview-gravefault.png
           test -s build/preview-gravefault-trail.png
           test -s build/preview-maps.png
@@ -67,6 +69,7 @@ jobs:
           test -s build/preview-belfry.png
           test -s build/preview-unique.png
           test -s build/preview-loom.png
+          test -s build/preview-loom-combat.png
           test -s build/preview-threadless.png
           python3 tests/check_scene_image.py build/preview.png
           python3 tests/check_scene_image.py build/preview-dungeon.png
@@ -86,6 +89,8 @@ jobs:
             build/preview-talents.png
             build/preview-salvage.png
             build/preview-dungeon.png
+            build/preview-keep.png
+            build/preview-teleport.png
             build/preview-gravefault.png
             build/preview-gravefault-trail.png
             build/preview-maps.png
@@ -96,6 +101,7 @@ jobs:
             build/preview-belfry.png
             build/preview-unique.png
             build/preview-loom.png
+            build/preview-loom-combat.png
             build/preview-threadless.png
           if-no-files-found: error
           retention-days: 7

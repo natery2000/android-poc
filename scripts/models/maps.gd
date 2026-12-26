@@ -2,10 +2,7 @@ extends RefCounted
 # Stable chart tiers. Item level tracks area level, not character level or
 # difficulty modifiers. Elite and guardian rewards are one/two levels higher.
 const MAX_TIER:=16
-const NAMES:=["Crumbled Chapel","Marrow Warrens","Cinder Garrison","Gallows Reach","Salted Crypt","Fallen Cloister","Iron Mire","Hollow Keep","Widow's Archive","Bleak Furnace","Riven Catacombs","Pale Bastion","Black Reliquary","Ashen Sanctuary","Crownless Citadel","Last Sepulchre"]
-
-static func title(tier:int)->String:
-	return NAMES[clampi(tier,1,MAX_TIER)-1]
+# Chart tiers are difficulty/loot bands, not environment identities.
 
 static func area_level(tier:int)->int:
 	return clampi(tier,1,MAX_TIER)

@@ -114,6 +114,7 @@ func _ready() -> void:
 	hud.restart_requested.connect(_restart)
 	hud.map_requested.connect(_enter_map)
 	hud.home_requested.connect(_request_home)
+	hud.teleport_end_requested.connect(_teleport_end)
 	hud.menu_requested.connect(_open_menu)
 	hud.profile_requested.connect(_switch_profile)
 	hud.oath_requested.connect(_oath_action)
@@ -778,7 +779,7 @@ func _loom_ready()->bool:
 
 func _start_loom(risky:bool)->void:
 	loom_active=true; loom_risk=risky; loom_timer=1.0; loom_progress=0.0; loom_wave=0; loom_remaining=0
-	hud.note("Stay near the loom to weave the seal. Clear the guardians.")
+	hud.note("Charge the loom nearby, then defeat two waves.")
 	_pulse(world.layout.loom_pos,3.4,Color("#c29ada"))
 	if OS.is_debug_build(): print("GRAVENWAKE_LOOM_START ",int(risky))
 
@@ -803,22 +804,30 @@ func _event_pack(at:Vector3,count:int,kind:String,stage:int,risky:=false)->void:
 func _update_loom(delta:float)->void:
 	if not loom_active or loom_done: return
 	var at:Vector3=world.layout.loom_pos
-	var required:=9.0 if loom_risk else 6.0
-	if _distance(hero.position,at)<3.5:
-		loom_progress=minf(required,loom_progress+delta)
-	loom_timer-=delta
-	if loom_wave<2 and loom_timer<=0 and (loom_wave==0 or loom_progress>=required*0.45):
-		loom_wave+=1; loom_timer=1.0
-		var amount:=5 if loom_risk else (3 if loom_wave==1 else 4)
-		loom_remaining+=amount
-		_event_pack(at,amount,"loom",loom_wave,loom_risk)
-	if loom_progress>=required and loom_remaining==0 and loom_wave==2:
-		loom_active=false; loom_done=true
-		world.finish_event("loom")
-		if state.claim_loom(loom_risk):
-			hud.note("Loom secured — %d threads and gear banked." % (2 if loom_risk else 1))
-			_save()
-			if OS.is_debug_build(): print("GRAVENWAKE_LOOM_VICTORY")
+	# Charge the first portion nearby, then tie remaining progress to the
+	# second pack. No idle tail or forced return to the loom after final kill.
+	var charge:=4.05 if loom_risk else 2.7
+	if loom_wave<2:
+		if _distance(hero.position,at)<3.5:
+			loom_progress=minf(0.45,loom_progress+delta*0.45/charge)
+		loom_timer=maxf(0.0,loom_timer-delta)
+		if loom_timer<=0 and (loom_wave==0 or (loom_remaining==0 and loom_progress>=0.45)):
+			loom_wave+=1
+			loom_timer=1.0
+			var amount:=5 if loom_risk else (3 if loom_wave==1 else 4)
+			loom_remaining=amount
+			_event_pack(at,amount,"loom",loom_wave,loom_risk)
+			if loom_wave==2: hud.note("Final weave — defeat the guardians to finish.")
+	if loom_wave==2:
+		var amount:=5 if loom_risk else 4
+		loom_progress=0.45+0.55*(1.0-clampf(float(loom_remaining)/amount,0.0,1.0))
+		if loom_remaining==0:
+			loom_active=false; loom_done=true
+			world.finish_event("loom")
+			if state.claim_loom(loom_risk):
+				hud.note("Loom secured — %d threads and gear banked." % (2 if loom_risk else 1))
+				_save()
+				if OS.is_debug_build(): print("GRAVENWAKE_LOOM_VICTORY")
 
 func _update_fault(delta:float)->void:
 	var positions:Array=world.layout.get("fault_positions",[])
@@ -1161,10 +1170,37 @@ func _enter_map(tier:int,chosen_route:int)->void:
 	_save()
 	in_hideout=false
 	in_arena=false
-	_loading("Opening T%d — %s…" % [tier,MAPS.title(tier)])
+	_loading("Opening T%d — %s…" % [tier,DUNGEONS.map_theme(state.run_seed,state.expedition).biome.name])
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_build_zone()
+
+# The shortcut is a convenience after combat, not a way to bypass the
+# guardian, a pending wave, the revealed quarry, or the full-clear requirement.
+func _can_teleport_end()->bool:
+	if in_hideout or in_arena or transitioning or hp<=0 or not gate_open or not boss_defeated or total<=0 or kills<total: return false
+	if oath_countdown>0 or oath_remaining>0 or fault_timer>0 or fault_remaining>0 or loom_active or is_instance_valid(hunt_quarry): return false
+	for enemy in enemies:
+		if enemy.active: return false
+	return true
+
+func _teleport_end()->void:
+	if hud.modal!="" or not _can_teleport_end(): return
+	# Land just before the portal, outside the automatic exit trigger. Loot
+	# and optional league interactions remain available if the player turns back.
+	var direction:Vector2=world.layout.exit_dir
+	var landing:Vector3=world.gate_pos-Vector3(direction.x,0,direction.y)*2.7
+	if not world.point_open(landing) or not world.line_open(landing,world.gate_pos): return
+	hero.position=landing
+	hero.velocity=Vector3.ZERO
+	hero.move_input=Vector2.ZERO
+	hud.steer=Vector2.ZERO
+	hud.held.clear()
+	hud.finger=-100
+	_camera_follow(1.0)
+	_refresh_hud()
+	hud.note("At the return portal. Walk into it when ready.")
+	if OS.is_debug_build(): print("GRAVENWAKE_TELEPORT_END")
 
 func _request_home(confirm:bool=false)->void:
 	if in_hideout or transitioning or hp<=0: return
@@ -1276,6 +1312,7 @@ func _refresh_hud() -> void:
 	hud.cooldowns.clear()
 	for action in ["arc","lance","rime","storm","dash","tonic"]: hud.cooldowns[action]=cooldowns.get(state.action_skill(action),0.0)
 	hud.gate_open=gate_open
+	hud.can_teleport_end=_can_teleport_end()
 	hud.boss_defeated=boss_defeated
 	var cell:=DUNGEONS.tile_at(hero.position)
 	for x in range(-4,5):
@@ -1297,7 +1334,7 @@ func _refresh_hud() -> void:
 	hud.near_portal=_distance(hero.position,world.gate_pos)<3.2
 	hud.oath_info={"stage":oath_stage,"remaining":oath_remaining,"banked":oath_banked,"near":_near_bell(),"safe":_bell_safe(),"countdown":oath_countdown,"done":arena_done,"phase":arena_phase,"seal":arena_shield,"save_ok":not save_blocked}
 	hud.hunt_info={"present":not world.layout.get("hunt_positions",[]).is_empty(),"traces":hunt_traces.size(),"quarry":is_instance_valid(hunt_quarry),"done":hunt_done}
-	hud.loom_info={"ready":_loom_ready(),"active":loom_active,"done":loom_done,"progress":loom_progress/(9.0 if loom_risk else 6.0),"remaining":loom_remaining}
+	hud.loom_info={"ready":_loom_ready(),"active":loom_active,"done":loom_done,"progress":loom_progress,"remaining":loom_remaining,"wave":loom_wave,"near":world.layout.has("loom_pos") and _distance(hero.position,world.layout.get("loom_pos",Vector3.INF))<3.5}
 	hud.fault_info={"present":not world.layout.get("fault_positions",[]).is_empty(),"stage":fault_stage,"remaining":fault_remaining,"done":fault_done}
 	hud.map_loom=Vector2(world.layout.loom_pos.x,world.layout.loom_pos.z) if world.layout.has("loom_pos") and not loom_done else Vector2(INF,INF)
 	var fault_positions:Array=world.layout.get("fault_positions",[])

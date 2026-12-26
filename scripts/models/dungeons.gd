@@ -1,6 +1,6 @@
 extends RefCounted
-# Deterministic connected room graph. Rooms and 3-tile-wide corridors use one
-# shared occupancy representation for rendering, collision, navigation and LOS.
+# Deterministic expedition geometry, separate from difficulty and rewards.
+# Architectural maps use rectangular rooms; natural terrain uses continuous contours.
 const TILE:=2.0
 const SPACING:=7
 const STEP:=[Vector2i(1,0),Vector2i(-1,0),Vector2i(0,1),Vector2i(0,-1)]
@@ -12,22 +12,37 @@ const ROUTES:=[
 	{"name":"Accursed","desc":"+55% enemy life, +30% damage, +12% speed, dense elite packs. +75% loot, +40% XP.","health":1.55,"damage":1.30,"speed":1.12,"loot":1.75,"xp":1.40,"level":0,"elites":4,"pack":2},
 ]
 const BIOMES:=[
-	{"id":"ossuary","name":"The Sunken Ossuary","floor":"#4f5351","stone":"#575951","accent":"#7a9e89","enemy":"warden","boss":"ossuary"},
-	{"id":"cloister","name":"The Hollow Cloister","floor":"#62634d","stone":"#646452","accent":"#a3a681","enemy":"marksman","boss":"cloister"},
-	{"id":"forge","name":"The Ashen Bastion","floor":"#53443e","stone":"#65514b","accent":"#dc9861","enemy":"brute","boss":"forge"},
-	{"id":"fen","name":"The Drowned Fen","floor":"#566452","stone":"#4d5749","accent":"#8eaf75","enemy":"stalker","boss":"ossuary"},
-	{"id":"sanctuary","name":"The Broken Sanctuary","floor":"#6b6255","stone":"#65635b","accent":"#c3b395","enemy":"warden","boss":"cloister"},
-	{"id":"frost","name":"The Frostbitten Ruins","floor":"#607079","stone":"#47585b","accent":"#a1c6d4","enemy":"caster","boss":"forge"},
+	{"id":"ossuary","name":"The Sunken Ossuary","floor":"#4f5351","stone":"#575951","accent":"#7a9e89","enemy":"warden","boss":"ossuary","styles":[0,2]},
+	{"id":"cloister","name":"The Hollow Cloister","floor":"#62634d","stone":"#646452","accent":"#a3a681","enemy":"marksman","boss":"cloister","styles":[-1,0]},
+	{"id":"forge","name":"The Ashen Bastion","floor":"#53443e","stone":"#65514b","accent":"#dc9861","enemy":"brute","boss":"forge","styles":[-1]},
+	{"id":"fen","name":"The Drowned Fen","floor":"#566452","stone":"#4d5749","accent":"#8eaf75","enemy":"stalker","boss":"ossuary","styles":[1]},
+	{"id":"sanctuary","name":"The Broken Sanctuary","floor":"#6b6255","stone":"#65635b","accent":"#c3b395","enemy":"warden","boss":"cloister","styles":[0,2]},
+	{"id":"frost","name":"The Frostbitten Ruins","floor":"#607079","stone":"#47585b","accent":"#a1c6d4","enemy":"caster","boss":"forge","styles":[1,2]},
+	{"id":"keep","name":"The Ironhold Keep","floor":"#5c5b54","stone":"#555a59","accent":"#9d654c","enemy":"marksman","boss":"castellan","styles":[-1]},
 ]
 
 # Separate seed stream; unrelated art/layout RNG cannot alter league cadence.
-static func league_flags(seed_value:int,depth:int,expedition:int)->Dictionary:
+static func league_flags(seed_value:int,_depth:int,expedition:int)->Dictionary:
 	var r:=RandomNumberGenerator.new()
-	r.seed=seed_for(seed_value,depth,expedition)+183179
+	r.seed=seed_for(seed_value,expedition)+183179
 	return {"oath":r.randf()<0.35,"hunt":r.randf()<0.45,"gravefault":r.randf()<0.35,"loom":true}
 
-static func seed_for(seed_value:int,depth:int,expedition:int)->int:
-	return seed_value+depth*3907+expedition*8191
+static func seed_for(seed_value:int,expedition:int)->int:
+	# Same stream as the original first T1 map; subsequent layouts depend
+	# exclusively on the character seed and expedition counter, never tier.
+	return seed_value+3907+expedition*8191
+
+static func map_theme(seed_value:int,expedition:int)->Dictionary:
+	if expedition==1:
+		return {"biome":BIOMES[0],"style":-1,"layout_style":"Entry crypt"}
+	var r:=RandomNumberGenerator.new()
+	r.seed=seed_for(seed_value,expedition)+355063
+	var biome:Dictionary=BIOMES[r.randi_range(0,BIOMES.size()-1)]
+	var options:Array=biome.styles
+	var style:int=options[r.randi_range(0,options.size()-1)]
+	var label:="Fortified halls" if biome.id in ["keep","forge"] else "Cloister courts"
+	if style>=0: label=["Staggered ruins","Winding caverns","Splayed halls"][style]
+	return {"biome":biome,"style":style,"layout_style":label}
 
 static func world_pos(tile:Vector2i)->Vector3:
 	return Vector3(tile.x*TILE,0.15,tile.y*TILE)
@@ -41,8 +56,8 @@ static func center(room:Vector2i)->Vector2i:
 static func route_def(route:int)->Dictionary:
 	return ROUTES[clampi(route,0,2)].duplicate()
 
-# The first T1 entry retains its predictable tutorial corridor. All later
-# maps use a staggered, non-rectangular graph and continuous polygon geometry.
+# The entry crypt and constructed interiors may use cardinal adjacency;
+# more organic terrain uses staggered adjacency and curved geometry.
 static func neighbors(room:Vector2i,curved:bool)->Array[Vector2i]:
 	var result:Array[Vector2i]=[]
 	for step in STEP: result.append(room+step)
@@ -210,11 +225,12 @@ static func _bake_geometry(rooms:Array,edges:Array,shapes:Dictionary,special:Arr
 
 static func generate(seed_value:int,depth:int,expedition:int,route:int,force_orthogonal:=false)->Dictionary:
 	var rng:=RandomNumberGenerator.new()
-	rng.seed=seed_for(seed_value,depth,expedition)
-	var biome:Dictionary=BIOMES[posmod(depth-1,BIOMES.size())]
+	rng.seed=seed_for(seed_value,expedition)
+	var theme:=map_theme(seed_value,expedition)
+	var biome:Dictionary=theme.biome
 	var risk:=route_def(route)
-	var curved:=not force_orthogonal and not (depth==1 and expedition==1)
-	var style:=posmod(seed_value+depth+expedition,3)
+	var style:int=theme.style
+	var curved:=not force_orthogonal and style>=0
 	var rooms:Array[Vector2i]=[START_ROOM]
 	var edges:Array=[]
 	var exit_room:=Vector2i(0 if rng.randi_range(0,1)==0 else 3,0)
@@ -224,7 +240,7 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int,force_ort
 	for step in [Vector2i(-1,0),Vector2i(1,0),Vector2i(0,-1)]:
 		rooms.append(START_ROOM+step)
 		edges.append([START_ROOM,START_ROOM+step])
-	var target:=clampi(10+floori(float(depth-1)/3.0)+int(route>0),10,16)-2
+	var target:=8 if expedition==1 else rng.randi_range(10,15)-2
 	while rooms.size()<target or not rooms.any(func(room): return boss_room in neighbors(room,curved)):
 		var frontier:Array=[]
 		for room in rooms:
@@ -259,7 +275,10 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int,force_ort
 	rooms.append(exit_room);edges.append([boss_room,exit_room])
 	var special:Array=[START_ROOM,boss_room,exit_room,oath_room,loom_room]+fault_rooms
 	var room_shapes:Dictionary={}
-	for room in rooms: room_shapes[room]=0 if room in special else rng.randi_range(0,4)
+	for room in rooms:
+		if room in special: room_shapes[room]=0
+		elif biome.id=="keep": room_shapes[room]=[0,5,6][rng.randi_range(0,2)]
+		else: room_shapes[room]=rng.randi_range(0,4)
 	var tiles:Dictionary={}
 	var sites:Dictionary={}
 	var paths:Dictionary={}
@@ -287,6 +306,7 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int,force_ort
 					if shape==2 and (absi(x)==2 and y!=0 or absi(y)==2 and x!=0): continue
 					if shape==3 and x==-2 and y in [-2,2] or shape==3 and x==2 and y==-2: continue
 					if (shape==4 and absi(y)==2 and absi(x)==2) or (shape==4 and x==2 and y==1): continue
+					if shape==5 and absi(y)==2 or shape==6 and absi(x)==2: continue
 					tiles[origin+Vector2i(x,y)]=true
 		for edge in edges:
 			var a:=center(edge[0]);var b:=center(edge[1])
@@ -323,7 +343,7 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int,force_ort
 	for i in fault_rooms.size():
 		fault_positions.append(_position(sites[fault_rooms[i]]))
 		if i>0: fault_paths.append(_fault_channel(fault_rooms[i-1],fault_rooms[i],paths,sites))
-	var result:Dictionary={"room_shapes":room_shapes,"room_centers":sites,"geometry":polygon,"interior_tiles":interior,"layout_style":(["Staggered ruins","Winding caverns","Splayed halls"][style] if curved else "Entry precinct"),"edge_paths":paths,"league_flags":flags,"loom_pos":_position(sites[loom_room]),"fault_rooms":fault_rooms,"fault_positions":fault_positions,"fault_paths":fault_paths,"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"exit_room":exit_room,"exit_lock":exit_lock,"exit_dir":exit_dir,"oath_room":oath_room,"oath_pos":_position(sites[oath_room]),"hunt_positions":hunt_positions,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
+	var result:Dictionary={"room_shapes":room_shapes,"room_centers":sites,"geometry":polygon,"interior_tiles":interior,"layout_style":("Connected precinct" if force_orthogonal and style>=0 else theme.layout_style),"edge_paths":paths,"league_flags":flags,"loom_pos":_position(sites[loom_room]),"fault_rooms":fault_rooms,"fault_positions":fault_positions,"fault_paths":fault_paths,"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"exit_room":exit_room,"exit_lock":exit_lock,"exit_dir":exit_dir,"oath_room":oath_room,"oath_pos":_position(sites[oath_room]),"hunt_positions":hunt_positions,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
 	if not flags.oath: result.erase("oath_pos")
 	return result
 

@@ -19,7 +19,6 @@ var fault_channels:Array[Node3D]=[]
 var geometry:=PackedVector2Array()
 var interior_tiles:Dictionary={}
 var wall_segments:Array[Dictionary]=[]
-const MAPS=preload("res://scripts/models/maps.gd")
 var gate_label: Label3D
 var gate_material: StandardMaterial3D
 var spawn_plan: Array[Dictionary] = []
@@ -423,7 +422,6 @@ func mark_hunt(index:int)->void:
 func _build_dungeon(seed_value:int,depth:int,route:int,expedition:int)->void:
 	layout=DUNGEONS.generate(seed_value,depth,expedition,route)
 	_render_dungeon(seed_value,depth,expedition)
-	zone_name=MAPS.title(depth)
 	gate_label.text="RETURN SEALED"
 
 func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
@@ -438,7 +436,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 	spawn_plan.assign(layout.spawn)
 	required_kills=layout.required
 	var rng:=RandomNumberGenerator.new()
-	rng.seed=DUNGEONS.seed_for(seed_value,depth,expedition)+119
+	rng.seed=DUNGEONS.seed_for(seed_value,expedition)+119
 	var stone:Color=Color(layout.biome.stone)
 	var floor:Color=Color(layout.biome.floor)
 	var accent:Color=Color(layout.biome.accent)
@@ -509,6 +507,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 							# Low foreground walls retain collision but never obscure the hero.
 							var height:=0.48 if axis==0 and side==1 else (1.22 if axis==1 else 1.68)
 							if layout.biome.id in ["fen","frost"]: height*=0.70
+							if layout.biome.id=="keep" and height>1.0: height+=0.28
 							var pos:=Vector3(center_line,height/2,crossing) if axis==0 else Vector3(crossing,height/2,center_line)
 							var size:=Vector3(length+0.24,height,0.50) if axis==0 else Vector3(0.50,height,length+0.24)
 							GEO.box(self,size,mats.stone,pos)
@@ -520,6 +519,9 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 								var seam_size:=Vector3(0.075,height*0.84,0.55) if axis==0 else Vector3(0.55,height*0.84,0.075)
 								GEO.box(self,seam_size,mats.dark,at)
 								if j%3==1 and height>1: GEO.box(self,Vector3(0.69,height*1.13,0.74),mats.dark,at+Vector3(0,0.08,0))
+								if layout.biome.id=="keep" and height>1.0:
+									var merlon:=Vector3(0.94,0.49,0.58) if axis==0 else Vector3(0.58,0.49,0.94)
+									GEO.box(self,merlon,mats.stone,at+Vector3(0,height*0.5+0.29,0))
 							_collider(collision,Vector3(size.x,2.3,size.z),Vector3(pos.x,1.15,pos.z))
 							start=-100
 	_dress_floor(rng,floor)
@@ -551,6 +553,11 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 				"frost":
 					GEO.cylinder(self,0.57,0.30,mats.edge,at+Vector3(0,0.15,0),6)
 					for j in 3: GEO.cylinder(self,0.16,0.65+0.25*j,mats.teal,at+Vector3(j*0.18-0.18,0.35+0.12*j,0),5,0.015)
+				"keep":
+					GEO.box(self,Vector3(0.78,0.35,0.78),mats.dark,at+Vector3(0,0.18,0))
+					GEO.box(self,Vector3(0.15,1.72,0.15),mats.wood,at+Vector3(0,0.86,0))
+					GEO.box(self,Vector3(0.92,0.10,0.12),mats.iron,at+Vector3(0,1.65,0))
+					GEO.cloth_panel(self,mats.banner,at+Vector3(0,1.05,0.04),0.73,1.03,0.03)
 				"forge":
 					GEO.cylinder(self,0.48,0.24,mats.iron,at+Vector3(0,0.12,0),8)
 					GEO.cylinder(self,0.35,0.59,mats.dark,at+Vector3(0,0.42,0),8)
@@ -681,6 +688,8 @@ func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
 	match biome:
 		"cloister":
 			width_range=Vector2(1.30,2.20);height_range=Vector2(0.54,0.79);coverage=0.94
+		"keep":
+			width_range=Vector2(1.70,2.25);height_range=Vector2(0.92,1.26);coverage=0.98;turn=0.0
 		"forge":
 			width_range=Vector2(1.95,2.75);height_range=Vector2(0.72,0.99);coverage=0.88
 		"fen":

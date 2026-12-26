@@ -17,6 +17,7 @@ var talent_sel:="origin"
 signal restart_requested
 signal map_requested(tier:int,route:int)
 signal home_requested(confirm:bool)
+signal teleport_end_requested
 signal menu_requested
 signal profile_requested(slot:int,reset:bool)
 signal oath_requested(action:String,index:int)
@@ -100,6 +101,7 @@ var modal:=""
 var selection:=-1
 var page:=0
 var gate_open:=false
+var can_teleport_end:=false
 var ui_targets: Array[Dictionary]=[]
 var skill_centers: Dictionary={}
 var skill_radii:={"arc":55.0,"lance":48.0,"dash":43.0,"tonic":39.0,"rime":43.0,"storm":43.0}
@@ -224,6 +226,7 @@ func _press(point:Vector2,index:int)->bool:
 			match action:
 				"bag","talents","skills","oath","maps": _toggle(action)
 				"home": home_requested.emit(false)
+				"teleport_end": teleport_end_requested.emit()
 				"home_confirm": home_requested.emit(true)
 				"map_select": map_selection=int(t.value)
 				"map_enter": map_requested.emit(map_selection,route_selection)
@@ -367,13 +370,13 @@ func _draw()->void:
 	var wave:int=oath_info.get("stage",0)
 	var remaining:int=oath_info.get("remaining",0)
 	var warning:float=oath_info.get("countdown",0)
-	var objective_header:="CLEARED  %d / %d" % [total-alive,required]
+	var objective_header:="CLEARED  %d / %d" % [total-alive,total]
 	if in_hideout: objective_header="HEARTHSTONE REFUGE"
 	elif in_arena: objective_header="WINTER COURT" if arena_kind=="hart" else (("UNWOVEN VAULT" if arena_kind=="threadless" else "BELFRY")+"  •  %d/3" % (int(oath_info.get("phase",0))+1))
 	elif warning>0: objective_header="VOW %d  •  %.1fs" % [wave,warning]
 	elif remaining>0: objective_header="OATH %d  •  %d FOES" % [wave,remaining]
 	_center_text(objective_header,Vector2(w/2,42),17,GOLD)
-	var objective:="RETURN OPEN" if gate_open else ("GUARDIAN SLAIN" if boss_defeated else "GUARDIAN REQUIRED")
+	var objective:="FULL CLEAR" if can_teleport_end else ("RETURN OPEN" if gate_open else ("RETURN OPENS AT %d" % required if boss_defeated else "GUARDIAN + %d REQUIRED" % required))
 	if in_hideout: objective="TIER %d / 16 UNLOCKED" % state.map_unlocked
 	elif in_arena: objective="WALK INTO PORTAL" if gate_open else ("AVOID THE FROST" if arena_kind=="hart" else ("BREAK BOTH TETHERS" if arena_kind=="threadless" and int(oath_info.get("seal",0))>0 else ("AVOID VOID STORMS" if arena_kind=="threadless" else ("BREAK BOTH SEALS" if int(oath_info.get("seal",0))>0 else "DEFEAT THE BELLKEEPER"))))
 	elif wave>0 and remaining==0 and not oath_info.get("banked",false): objective="OATH READY TO BANK"
@@ -469,7 +472,11 @@ func _draw_context(w:float,h:float)->void:
 			_center_text("Gravefault sealed" if fault_info.get("done",false) else "Gravefault  %d/3" % int(fault_info.get("stage",0)),Vector2(w-152,y+19),13,Color("#a6c88c"))
 		if loom_info.get("active",false):
 			_panel(Rect2(w/2-145,h-160,290,41))
-			_center_text("Weaving • %d foes" % int(loom_info.get("remaining",0)),Vector2(w/2,h-142),14,Color("#d9b8f1"))
+			var loom_wave:int=loom_info.get("wave",0)
+			var loom_foes:int=loom_info.get("remaining",0)
+			var loom_text:="Charging loom" if loom_info.get("near",false) else "Return to loom to charge"
+			if loom_foes>0: loom_text="Wave %d / 2 • %d guardians left" % [loom_wave,loom_foes]
+			_center_text(loom_text,Vector2(w/2,h-142),14,Color("#d9b8f1"))
 			_bar(Rect2(w/2-126,h-134,252,6),float(loom_info.get("progress",0)),Color("#b58cdc"))
 		if warning>0:
 			_panel(Rect2(w/2-168,h-154,336,55))
@@ -488,6 +495,8 @@ func _draw_context(w:float,h:float)->void:
 		if loom_info.get("ready",false) and warning<=0 and not (stage==0 and info.get("near",false)):
 			_button(Rect2(w/2-200,h-118,194,62),"WEAVE  /  1 THREAD","oath_action","loom_normal")
 			_button(Rect2(w/2+6,h-118,194,62),"OVERCHARGE  /  2","oath_action","loom_risk")
+	if can_teleport_end and not near_portal:
+		_button(Rect2(w/2-139,h-190,278,52),"TELEPORT TO END","teleport_end")
 	if near_portal and gate_open:
 		_center_text("Walk into portal",Vector2(w/2,h-93),18,TEAL)
 
@@ -1062,7 +1071,7 @@ func _draw_maps()->void:
 	var x:=r.position.x+30
 	var y:=r.position.y+88
 	_text("%d / 16 tiers unlocked  •  %d completed" % [state.map_unlocked,state.completed_tiers.size()],Vector2(x,y),18,GOLD)
-	_text("Map tier = area level. Elite gear +1, guardian gear +2.",Vector2(x+550,y),14,MUTED)
+	_text("Tier = area level • Layout independent of tier • Elite +1 / Guardian +2",Vector2(x+550,y),14,MUTED)
 	map_selection=clampi(map_selection,1,MAPS.MAX_TIER)
 	for i in MAPS.MAX_TIER:
 		var tier:=i+1
@@ -1073,7 +1082,7 @@ func _draw_maps()->void:
 		if map_selection==tier: draw_rect(rect,TEAL,false,2)
 		elif tier in state.completed_tiers: draw_rect(rect,GOLD,false,1)
 		_text("T%02d" % tier,rect.position+Vector2(10,21),19,GOLD if available else MUTED)
-		_fit_text(MAPS.title(tier),rect.position+Vector2(66,21),15,181,INK if unlocked else MUTED)
+		_text("AREA LV %d" % tier,rect.position+Vector2(76,21),13,INK if unlocked else MUTED)
 		var count:="UNLIMITED" if tier==1 else ("%d CHARTS" % state.chart_count(tier) if unlocked else "LOCKED")
 		_text(count,rect.position+Vector2(10,46),13,TEAL if available else MUTED)
 		if tier in state.completed_tiers: _text("CLEARED",rect.position+Vector2(168,46),12,GOLD)
@@ -1091,7 +1100,8 @@ func _draw_maps()->void:
 		ui_targets.append({"rect":rect,"action":"route_select","value":i})
 	var next:=r.end.y-71
 	_panel(Rect2(x,next-8,1060,64))
-	_fit_text("T%d — %s" % [map_selection,MAPS.title(map_selection)],Vector2(x+14,next+14),18,655,GOLD)
+	var theme:=DUNGEONS.map_theme(state.run_seed,state.expedition+1)
+	_fit_text("T%d — %s" % [map_selection,theme.biome.name],Vector2(x+14,next+14),18,655,GOLD)
 	var can:bool=state.can_begin_map(map_selection,route_selection) and oath_info.get("save_ok",false)
 	var detail:="Loom always present • Oath 35% • Hunt 45% • Gravefault 35%" if can else ("Complete the previous tier first." if map_selection>state.map_unlocked else "No charts available; run a lower tier.")
 	_fit_text(detail,Vector2(x+14,next+38),13,650,MUTED)

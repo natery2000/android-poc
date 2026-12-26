@@ -1,6 +1,7 @@
 extends CharacterBody3D
 const GEO = preload("res://scripts/geometry.gd")
 const CONDITIONS = preload("res://scripts/models/conditions.gd")
+const PINNACLE_LIFE_MULTIPLIER:=10.0
 var conditions=CONDITIONS.new()
 var defenses:Dictionary={}
 var offense:Dictionary={}
@@ -94,15 +95,17 @@ func configure(type: String,depth: int,risk:Dictionary={},is_elite:bool=false,st
 			"cloister":
 				label_name="The Veiled Prior"; max_hp*=1.08; tint=Color("#515b48"); attack_type="void"; defenses.void_res=0.35
 			"bellkeeper":
-				label_name="The Uncrowned Bellkeeper"; max_hp*=4.2; attack_damage*=1.12; tint=Color("#75644b"); defenses.void_res=0.28; defenses.block=0.06
+				label_name="The Uncrowned Bellkeeper"; max_hp*=4.2*PINNACLE_LIFE_MULTIPLIER; attack_damage*=1.12; tint=Color("#75644b"); defenses.void_res=0.28; defenses.block=0.06
 			"quarry":
 				label_name="The Pale Quarry"; max_hp*=1.55; attack_damage*=0.95; speed=3.0; tint=Color("#6f9399"); attack_type="frost"; defenses.frost_res=0.30; defenses.fire_res=-0.10; defenses.block=0.04
 			"hart":
-				label_name="The Hart of Winter"; max_hp*=3.9; attack_damage*=1.05; speed=2.4; tint=Color("#718d94"); attack_type="frost"; defenses.frost_res=0.38; defenses.fire_res=-0.08; defenses.block=0.04
+				label_name="The Hart of Winter"; max_hp*=3.9*PINNACLE_LIFE_MULTIPLIER; attack_damage*=1.05; speed=2.4; tint=Color("#718d94"); attack_type="frost"; defenses.frost_res=0.38; defenses.fire_res=-0.08; defenses.block=0.04
 			"threadless":
-				label_name="The Threadless"; max_hp*=4.6; attack_damage*=1.1; tint=Color("#796394"); attack_type="void"; defenses.void_res=0.32; defenses.block=0.05
+				label_name="The Threadless"; max_hp*=4.6*PINNACLE_LIFE_MULTIPLIER; attack_damage*=1.1; tint=Color("#796394"); attack_type="void"; defenses.void_res=0.32; defenses.block=0.05
 			"gravefault":
 				label_name="The Rootburrow Wyrm"; max_hp*=1.35; attack_damage*=0.95; tint=Color("#57694a"); attack_type="physical"; speed=2.25
+			"castellan":
+				label_name="The Iron Castellan"; max_hp*=1.25; tint=Color("#596067"); attack_type="physical"; defenses.armor*=1.4
 			"forge":
 				label_name="The Furnace Castellan"; max_hp*=1.32; tint=Color("#824d39"); attack_type="fire"; defenses.fire_res=0.38
 		if boss_style!="": reach=6.0; trigger_dist=12
@@ -341,6 +344,8 @@ func _prepare_attack(target:Vector3,dir:Vector3)->void:
 				aimed=heavy; strike_spell=heavy; strike_type="void" if heavy else "physical"
 				strike_radius=3.2 if heavy else 2.4; windup=1.1 if heavy else 0.7
 				strike_hazard=heavy
+			"castellan":
+				strike_type="physical"; aimed=heavy; strike_radius=3.5 if heavy else 2.3; windup=1.25 if heavy else 0.72
 			"forge":
 				aimed=heavy
 				strike_spell=heavy

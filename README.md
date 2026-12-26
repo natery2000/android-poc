@@ -2,6 +2,15 @@
 
 An offline isometric loot-driven ARPG in Godot 4.8, with original world, terminology, assets and mechanics. The Signal Foundry prototype is preserved in `archive/signal-foundry-poc`.
 
+## Hotfix 1.0.2
+
+- All three pinnacle bosses have ten times their previous maximum life. Their damage, attack cadence, defenses, arena level and reward tables are unchanged. Bellkeeper and Threadless still have their two proportional phase gates.
+- Teleport to End appears after the map guardian and every normal enemy are defeated, with no living league enemies or pending encounter waves. It lands safely inside the final chamber but outside the automatic portal trigger. This is optional, retains loot and does not reset or complete an active mechanic.
+- Expeditions now roll theme, topology, size, event locations and terrain from the character seed and expedition number independently of chart tier and route. Tier still sets enemy strength, pack density, item level and progression; risk still modifies combat and rewards. The first expedition is a predictable entry crypt.
+- Orthogonal geometry is intentional in fortified interiors. Ironhold Keep has crenellated masonry, rectangular halls, banners and its own Castellan; natural fen and frost maps favor winding corridors. The Waygate previews the same upcoming theme for every tier instead of giving tiers misleading permanent map names.
+- Loom: first charge (2.7s normal / 4.05s overcharge) and first wave must finish to summon the second. Its final 55% tracks guardian kills; the final kill banks the reward without idle waiting or returning to the loom. HUD indicates charge range and remaining guardians.
+- Android version code 10; existing save schema and signing identity preserved.
+
 ## Hotfix 1.0.1
 
 - Stormglass: base velocity 4.8 (was 9), 2.1s life (was 2.4), 1.05s cooldown (was 0.78), 0.54 damage multiplier (was 0.74). Each cast hits an individual enemy at most once across every mote, bounce and chain. Existing speed, lifetime, count and damage scaling remains.

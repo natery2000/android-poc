@@ -90,9 +90,10 @@ func _render() -> void:
 	if not await _capture("res://build/preview-maps.png"):
 		quit(1)
 		return
+	scene.state.expedition=1
 	while true:
-		var flags:=DUNGEONS.league_flags(scene.state.run_seed,6,1)
-		if flags.oath and flags.gravefault: break
+		var flags:=DUNGEONS.league_flags(scene.state.run_seed,6,2)
+		if flags.oath and flags.gravefault and DUNGEONS.map_theme(scene.state.run_seed,2).style>=0: break
 		scene.state.run_seed+=1
 	scene._enter_map(6,1)
 	for i in 3: await process_frame
@@ -201,8 +202,12 @@ func _render() -> void:
 	await scene._go_home()
 	scene.hud.modal="maps"
 	scene.state.grant_chart(4,1)
+	while DUNGEONS.map_theme(scene.state.run_seed,scene.state.expedition+1).biome.id!="keep": scene.state.run_seed+=1
 	scene._enter_map(4,0)
 	for i in 3: await process_frame
+	if not await _capture("res://build/preview-keep.png"):
+		quit(1)
+		return
 	scene.hero.position=scene.world.layout.loom_pos
 	for enemy in scene.enemies:
 		enemy.active=false
@@ -210,6 +215,44 @@ func _render() -> void:
 	scene._camera_follow(1.0)
 	scene._refresh_hud()
 	if not await _capture("res://build/preview-loom.png"):
+		quit(1)
+		return
+	scene.set_physics_process(false)
+	scene._oath_action("loom_normal",-1)
+	if not scene.loom_active:
+		quit(1)
+		return
+	scene._update_loom(1.01)
+	for enemy in scene.enemies.duplicate():
+		if enemy.encounter=="loom": scene._kill(enemy)
+	scene._update_loom(3.0)
+	var defeated:=0
+	for enemy in scene.enemies.duplicate():
+		if enemy.encounter=="loom" and defeated<2:
+			scene._kill(enemy)
+			defeated+=1
+	scene._update_loom(0.01)
+	scene._refresh_hud()
+	if not await _capture("res://build/preview-loom-combat.png"):
+		quit(1)
+		return
+	for enemy in scene.enemies.duplicate():
+		scene._kill(enemy)
+	scene._update_loom(0.01)
+	scene.hero.position=scene.world.start_pos
+	scene._camera_follow(1.0)
+	scene._refresh_hud()
+	if not scene._can_teleport_end() or not await _capture("res://build/preview-teleport.png"):
+		quit(1)
+		return
+	var tapped:=false
+	for target in scene.hud.ui_targets.duplicate():
+		if target.action=="teleport_end":
+			scene.hud._press(target.rect.get_center(),0)
+			tapped=true
+			break
+	if not tapped or scene._distance(scene.hero.position,scene.world.gate_pos)>=3.2 or scene.in_hideout:
+		printerr("Teleport button failed to land near map exit")
 		quit(1)
 		return
 	print("All release UI, terrain and three pinnacle arenas captured")
