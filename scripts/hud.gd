@@ -4,6 +4,7 @@ const TALENTS = preload("res://scripts/models/talents.gd")
 const COMBAT = preload("res://scripts/models/combat.gd")
 const STATS = preload("res://scripts/models/stats.gd")
 const BOOK=preload("res://scripts/models/skillbook.gd")
+const MAPS=preload("res://scripts/models/maps.gd")
 const DUNGEONS=preload("res://scripts/models/dungeons.gd")
 signal ability_requested(id: String)
 signal inventory_action(action: String,index: int)
@@ -14,12 +15,22 @@ signal support_requested(skill:String,support:String)
 var skill_slot:=0
 var talent_sel:="origin"
 signal restart_requested
-signal route_requested(route:int,replay:bool)
+signal map_requested(tier:int,route:int)
+signal home_requested(confirm:bool)
 signal menu_requested
 signal profile_requested(slot:int,reset:bool)
 signal oath_requested(action:String,index:int)
 var oath_info:Dictionary={}
 var map_oath:=Vector2(INF,INF)
+var map_hunt:Array[Vector2]=[]
+var quarry_pos:=Vector2(INF,INF)
+var hunt_info:Dictionary={}
+var in_hideout:=true
+var in_arena:=false
+var arena_kind:="bellkeeper"
+var area_level:=0
+var near_portal:=false
+var map_selection:=1
 var cache_page:=0
 var active_slot:=0
 var confirm_slot:=-1
@@ -150,12 +161,13 @@ func _input(event:InputEvent)->void:
 		_update_steer(event.position)
 
 func _toggle(which:String)->void:
-	if modal in ["death","bulk","single_salvage","descent","loading","menu","reset_slot","auto"]: return
+	if modal in ["death","bulk","single_salvage","return_confirm","loading","menu","reset_slot","auto"]: return
 	modal="" if modal==which else which
 	if OS.is_debug_build() and modal=="bag": print("GRAVENWAKE_BAG")
 	if OS.is_debug_build() and modal=="skills": print("GRAVENWAKE_SKILLBOOK")
 	if OS.is_debug_build() and modal=="talents": print("GRAVENWAKE_TREE")
 	if OS.is_debug_build() and modal=="oath": print("GRAVENWAKE_OATH_PANEL")
+	if OS.is_debug_build() and modal=="maps": print("GRAVENWAKE_MAP_PANEL")
 	steer=Vector2.ZERO;finger=-100;held.clear()
 	selection=-1
 	equipped_slot=""
@@ -190,7 +202,11 @@ func _press(point:Vector2,index:int)->bool:
 		if t.rect.has_point(point):
 			var action:String=t.action
 			match action:
-				"bag","talents","skills","oath": _toggle(action)
+				"bag","talents","skills","oath","maps": _toggle(action)
+				"home": home_requested.emit(false)
+				"home_confirm": home_requested.emit(true)
+				"map_select": map_selection=int(t.value)
+				"map_enter": map_requested.emit(map_selection,route_selection)
 				"oath_action": oath_requested.emit(str(t.value),-1)
 				"oath_claim": oath_requested.emit("claim",int(t.value))
 				"cache_prev": cache_page=maxi(0,cache_page-1)
@@ -224,8 +240,6 @@ func _press(point:Vector2,index:int)->bool:
 				"lock":
 					if selection>=0: inventory_action.emit("lock",selection)
 				"route_select": route_selection=int(t.value)
-				"route_descend": route_requested.emit(route_selection,false)
-				"route_replay": route_requested.emit(route_selection,true)
 				"previous": page=maxi(0,page-1);selection=-1
 				"next": page=mini(maxi(0,ceili(float(state.inventory.size())/8.0)-1),page+1);selection=-1
 				"select":
@@ -261,6 +275,7 @@ func _press(point:Vector2,index:int)->bool:
 		finger=index
 		_update_steer(point)
 		return true
+	if in_hideout: return false
 	for id in skill_centers:
 		if point.distance_to(skill_centers[id])<=float(skill_radii[id])+9:
 			held[index]=id
@@ -299,7 +314,8 @@ func _draw()->void:
 		return
 	_panel(Rect2(18,18,300,155))
 	_text("GRAVENWAKE",Vector2(33,43),21,GOLD)
-	_fit_text("LV %d   /   DEPTH %d   /   %s" % [state.level,state.depth,route_name.to_upper()],Vector2(33,63),12,267,MUTED)
+	var location:="REFUGE" if in_hideout else ("AREA LV %d" % area_level if in_arena else "MAP T%d  /  AREA LV %d" % [state.map_tier,area_level])
+	_fit_text("LV %d   /   %s" % [state.level,location],Vector2(33,63),12,267,MUTED)
 	_bar(Rect2(33,74,210,17),health/max_health,RED)
 	_text("%d/%d" % [ceili(health),roundi(max_health)],Vector2(249,88),13)
 	_bar(Rect2(33,97,210,13),focus/max_focus,TEAL)
@@ -315,20 +331,23 @@ func _draw()->void:
 	if hit_flash>0:
 		draw_rect(Rect2(1,1,w-2,h-2),Color(0.95,0.18,0.1,hit_flash*0.38),false,8)
 	_panel(Rect2(w/2-130,18,260,62))
-	var arena:bool=oath_info.get("arena",false)
 	var wave:int=oath_info.get("stage",0)
 	var remaining:int=oath_info.get("remaining",0)
+	var warning:float=oath_info.get("countdown",0)
 	var objective_header:="CLEARED  %d / %d" % [total-alive,required]
-	if arena: objective_header="BELFRY  •  PHASE %d / 3" % (int(oath_info.get("phase",0))+1)
+	if in_hideout: objective_header="HEARTHSTONE REFUGE"
+	elif in_arena: objective_header="WINTER COURT" if arena_kind=="hart" else "BELFRY  •  PHASE %d / 3" % (int(oath_info.get("phase",0))+1)
+	elif warning>0: objective_header="VOW %d  •  %.1fs" % [wave,warning]
 	elif remaining>0: objective_header="OATH %d  •  %d FOES" % [wave,remaining]
 	_center_text(objective_header,Vector2(w/2,42),17,GOLD)
-	var objective:="GATE OPEN" if gate_open else (zone_name if map_tiles.is_empty() else ("GUARDIAN SLAIN" if boss_defeated else "GUARDIAN REQUIRED"))
-	if arena: objective="RETURN OPEN" if gate_open else ("BREAK BOTH SEALS" if int(oath_info.get("seal",0))>0 else "DEFEAT THE BELLKEEPER")
+	var objective:="RETURN OPEN" if gate_open else ("GUARDIAN SLAIN" if boss_defeated else "GUARDIAN REQUIRED")
+	if in_hideout: objective="TIER %d / 16 UNLOCKED" % state.map_unlocked
+	elif in_arena: objective="RETURN OPEN" if gate_open else ("AVOID THE FROST" if arena_kind=="hart" else ("BREAK BOTH SEALS" if int(oath_info.get("seal",0))>0 else "DEFEAT THE BELLKEEPER"))
 	elif wave>0 and remaining==0 and not oath_info.get("banked",false): objective="OATH READY TO BANK"
-	_center_text(objective,Vector2(w/2,64),12,TEAL if gate_open else MUTED)
+	_center_text(objective,Vector2(w/2,64),12,TEAL if gate_open or in_hideout else MUTED)
 	_button(Rect2(330,18,85,42),"MENU","menu")
-	_button(Rect2(421,18,83,42),"OATH","oath")
-	if oath_info.get("safe",false) and state.can_begin_oath() or wave>0 and remaining==0 and not oath_info.get("banked",false): draw_rect(Rect2(421,18,83,42),GOLD,false,2)
+	_button(Rect2(421,18,83,42),"LEAGUES","oath")
+	_button(Rect2(w-502,18,156,42),"WAYGATE" if in_hideout else "HOME","maps" if in_hideout else "home")
 	_button(Rect2(w-335,18,100,42),"SKILLS","skills")
 	_button(Rect2(w-228,18,100,42),"GEAR  "+str(state.inventory.size()),"bag")
 	_button(Rect2(w-121,18,103,42),"TALENTS "+str(state.points),"talents")
@@ -346,8 +365,13 @@ func _draw()->void:
 	draw_arc(joy_center,joy_radius,0,TAU,64,Color(0.75,0.69,0.55,0.65),2,true)
 	draw_circle(joy_center+steer*46,25,Color(0.79,0.70,0.51,0.65))
 	_center_text("MOVE",joy_center+Vector2(0,91),12,MUTED)
-	for id in skill_centers:
-		_draw_skill(id)
+	if not in_hideout:
+		for id in skill_centers: _draw_skill(id)
+	if modal=="":
+		if in_hideout:
+			_button(Rect2(w/2-143,h-118,286,61),"OPEN WAYGATE","maps")
+		else: _draw_context(w,h)
+
 	if modal=="bag":
 		ui_targets.clear()
 		_draw_bag()
@@ -363,9 +387,12 @@ func _draw()->void:
 	elif modal=="single_salvage":
 		ui_targets.clear()
 		_draw_single_salvage()
-	elif modal=="descent":
+	elif modal=="maps":
 		ui_targets.clear()
-		_draw_descent()
+		_draw_maps()
+	elif modal=="return_confirm":
+		ui_targets.clear()
+		_draw_return_confirm()
 	elif modal=="oath":
 		ui_targets.clear()
 		_draw_oath()
@@ -383,29 +410,61 @@ func _draw()->void:
 		draw_rect(Rect2(0,0,w,h),Color(0.02,0.03,0.04,0.78))
 		_panel(Rect2(w/2-215,h/2-95,430,190))
 		_center_text("FALLEN",Vector2(w/2,h/2-38),33,RED)
-		_center_text("Return to the ruins with your gear.",Vector2(w/2,h/2+5),17,MUTED)
-		_button(Rect2(w/2-205,h/2+30,195,49),"RISE AGAIN","restart")
+		_center_text("Return to the refuge. Gear is retained.",Vector2(w/2,h/2+5),17,MUTED)
+		_button(Rect2(w/2-205,h/2+30,195,49),"RETURN HOME","restart")
 		_button(Rect2(w/2+10,h/2+30,195,49),"CHARACTERS","menu")
+
+func _draw_context(w:float,h:float)->void:
+	var info:=oath_info
+	var stage:int=info.get("stage",0)
+	var remaining:int=info.get("remaining",0)
+	var warning:float=info.get("countdown",0)
+	if not in_arena:
+		_panel(Rect2(w-279,233,253,32))
+		var hunt_text:="PALE HUNT   %d / 3" % int(hunt_info.get("traces",0))
+		if hunt_info.get("quarry",false): hunt_text="QUARRY REVEALED"
+		elif hunt_info.get("done",false): hunt_text="QUARRY SLAIN"
+		_center_text(hunt_text,Vector2(w-152,254),13,Color("#a5d5e4"))
+		if warning>0:
+			_panel(Rect2(w/2-168,h-154,336,55))
+			_center_text("VOW %d ARRIVES IN %.1fs" % [stage,warning],Vector2(w/2,h-120),20,GOLD)
+		elif stage==0 and info.get("near",false):
+			var ready:bool=info.get("safe",false) and info.get("save_ok",false) and state.can_begin_oath()
+			if ready: _button(Rect2(w/2-128,h-118,256,62),"RING OATH BELL","oath_action","start")
+			else:
+				_panel(Rect2(w/2-143,h-112,286,48))
+				var msg:="BELL SPENT" if state.oath_attempted==state.expedition else ("CLEAR NEARBY FOES" if not info.get("safe",false) else "CACHE NEEDS SPACE")
+				_center_text(msg,Vector2(w/2,h-82),15,MUTED)
+		elif stage>0 and remaining==0 and not info.get("banked",false):
+			_button(Rect2(w/2-208,h-118,200,62),"BANK %d SEALS" % state.OATH_SEALS[stage-1],"oath_action","bank")
+			_button(Rect2(w/2+8,h-118,200,62),"NEXT VOW","oath_action","escalate",stage<3 and info.get("safe",false))
+			_center_text("Bank now or risk the reward on another vow.",Vector2(w/2,h-129),13,GOLD)
+	if near_portal and gate_open and (in_arena or stage==0 or info.get("banked",false) or remaining>0):
+		_button(Rect2(w/2-143,h-118,286,62),"RETURN TO REFUGE","home")
 
 func _minimap(center:Vector2)->void:
 	draw_circle(center,75,BG)
 	draw_arc(center,75,0,TAU,64,BORDER,2,true)
+	var scale:=3.8 if not in_hideout and not in_arena else 7.5
+	var world_scale:=scale/2.0
 	if map_tiles.is_empty():
 		draw_rect(Rect2(center-Vector2(56,51),Vector2(112,102)),Color("#37424b"),false,1.5)
 	else:
 		for tile in map_tiles:
-			var point:=center+Vector2(tile.x,tile.y)*4.9
-			draw_rect(Rect2(point-Vector2(2.25,2.25),Vector2(4.5,4.5)),Color("#9d9277") if seen_tiles.has(tile) else Color("#36322b"))
-	for p in minimap_enemies:
-		draw_circle(center+p*2.45,2.5,RED)
-	for p in minimap_loot:
-		draw_circle(center+p*2.45,2.7,GOLD)
-	draw_circle(center+map_gate*2.45,4,TEAL if gate_open else MUTED)
+			var point:=center+Vector2(tile.x,tile.y)*scale
+			draw_rect(Rect2(point-Vector2.ONE*scale*0.46,Vector2.ONE*scale*0.92),Color("#9d9277") if seen_tiles.has(tile) or in_hideout else Color("#36322b"))
+	for p in minimap_enemies: draw_circle(center+p*world_scale,2.2,RED)
+	for p in minimap_loot: draw_circle(center+p*world_scale,2.6,GOLD)
+	draw_circle(center+map_gate*world_scale,4,TEAL if gate_open or in_hideout else MUTED)
 	if is_finite(map_oath.x) and seen_tiles.has(Vector2i(roundi(map_oath.x/2),roundi(map_oath.y/2))):
-		var p:=center+map_oath*2.45
+		var p:=center+map_oath*world_scale
 		draw_colored_polygon(PackedVector2Array([p+Vector2(0,-5),p+Vector2(5,0),p+Vector2(0,5),p+Vector2(-5,0)]),GOLD if state.oath_attempted!=state.expedition else MUTED)
-
-	draw_circle(center+minimap_player*2.45,4.5,Color.WHITE)
+	for at in map_hunt:
+		if seen_tiles.has(Vector2i(roundi(at.x/2),roundi(at.y/2))):
+			var p:=center+at*world_scale
+			draw_colored_polygon(PackedVector2Array([p+Vector2(0,-4),p+Vector2(4,0),p+Vector2(0,4),p+Vector2(-4,0)]),Color("#a5d5e4"))
+	if is_finite(quarry_pos.x): draw_arc(center+quarry_pos*world_scale,6,0,TAU,20,Color("#b9edff"),2.5,true)
+	draw_circle(center+minimap_player*world_scale,4.0,Color.WHITE)
 
 func _draw_skill(id:String)->void:
 	var p:Vector2=skill_centers[id]
@@ -530,7 +589,7 @@ func _draw_item(item:Dictionary,start:Vector2,equipped:bool)->void:
 	var y:=start.y
 	_fit_text(item.name,start,22,500,ITEMS.COLORS[int(item.rarity)])
 	var sides:=ITEMS.counts(item)
-	_text("%s  •  ITEM LV %d  •  %d/%d P  %d/%d S" % [ITEMS.LABELS[int(item.rarity)].to_upper(),int(item.level),sides.prefix,ITEMS.LIMITS[int(item.rarity)],sides.suffix,ITEMS.LIMITS[int(item.rarity)]],Vector2(rx,y+23),13,MUTED)
+	_text("%s  •  iLvl %d (max T%d)  •  %d/%d P  %d/%d S" % [ITEMS.LABELS[int(item.rarity)].to_upper(),int(item.level),ITEMS.display_tier(ITEMS.max_tier(int(item.level))),sides.prefix,ITEMS.LIMITS[int(item.rarity)],sides.suffix,ITEMS.LIMITS[int(item.rarity)]],Vector2(rx,y+23),13,MUTED)
 	if compare_mode and not equipped:
 		_draw_comparison(item,start+Vector2(0,43))
 	else:
@@ -779,68 +838,43 @@ func _draw_talents()->void:
 	_button(Rect2(r.end.x-176,y+11,154,42),"ALLOCATE","talent",selected.id,TALENTS.can_allocate(selected.id,state.allocated,state.points))
 
 func _draw_oath()->void:
-	var r:=_modal_background("THE BELLKEEPER’S OATH")
+	var r:=_modal_background("LEAGUES & PINNACLES")
 	var x:=r.position.x+30
-	var y:=r.position.y+85
-	var arena:bool=oath_info.get("arena",false)
-	var stage:int=oath_info.get("stage",0)
-	var remaining:int=oath_info.get("remaining",0)
-	var banked:bool=oath_info.get("banked",false)
-	var safe:bool=oath_info.get("safe",false)
+	var y:=r.position.y+84
 	var save_ok:bool=oath_info.get("save_ok",false)
-	_text("OATH SEALS   %d" % state.oath_seals,Vector2(x,y),24,GOLD)
-	_text("Trials banked %d / %d   •   Belfry victories %d / %d" % [state.oath_wins,state.oath_attempts,state.pinnacle_wins,state.pinnacle_attempts],Vector2(x,y+29),15,MUTED)
-	var left:=Rect2(x,y+50,505,421)
+	var left:=Rect2(x,y,505,500)
 	_panel(left)
-	var lx:=x+17
-	var ly:=y+82
-	_text("VOWED TRIALS",Vector2(lx,ly),19,GOLD)
-	_text("One bell per dungeon, from depth 2.",Vector2(lx,ly+27),15,MUTED)
-	_text("Clear its chamber. Ring the bell to begin.",Vector2(lx,ly+49),15,MUTED)
-	for i in 3:
-		var row:=Rect2(lx,ly+66+i*51,471,45)
-		draw_style_box(small_style,row)
-		_text("VOW %d   •   %d foes" % [i+1,i+3],row.position+Vector2(10,19),15,GOLD if stage==i+1 else INK)
-		_text("%d seals  /  %d cached gear" % [state.OATH_SEALS[i],i+1],row.position+Vector2(10,37),12,MUTED)
-		if stage==i+1:
-			_text("CLEARED" if remaining==0 else "%d LEFT" % remaining,row.position+Vector2(343,26),13,TEAL)
-	var status:="Find the gold diamond on your explored map."
-	if arena: status="Trials are unavailable inside the Belfry."
-	elif banked: status="Rewards banked. Find another bell next expedition."
-	elif stage>0: status="Bank now or risk everything on the next vow." if remaining==0 else "Defeat the Vowed to unlock the decision."
-	elif state.oath_attempted==state.expedition: status="This expedition’s bell has been spent."
-	elif safe: status="Ready — ring the bell."
-	elif oath_info.get("near",false): status="Clear nearby enemies first."
-	elif state.depth<2: status="Descend to depth 2 to discover the first bell."
-	_fit_text(status,Vector2(lx,ly+235),14,470,TEAL)
-	_text("Death, departure or restart forfeits unbanked vows.",Vector2(lx,ly+258),13,MUTED)
-	if stage==0:
-		_button(Rect2(lx,ly+277,471,43),"RING BELL","oath_action","start",save_ok and safe and state.can_begin_oath())
-	else:
-		_button(Rect2(lx,ly+277,230,43),"BANK REWARDS","oath_action","bank",save_ok and not banked and remaining==0)
-		_button(Rect2(lx+241,ly+277,230,43),"NEXT VOW","oath_action","escalate",save_ok and not banked and remaining==0 and stage<3 and safe)
+	_text("BELLKEEPER’S OATH",Vector2(x+17,y+31),21,GOLD)
+	_text("%d seals   •   %d trials banked   •   %d victories" % [state.oath_seals,state.oath_wins,state.pinnacle_wins],Vector2(x+17,y+57),15,MUTED)
+	_text("Gold bell: clear its room, ring, then reposition.",Vector2(x+17,y+87),15,INK)
+	_text("Bank after waves 1–2. Wave 3 banks automatically.",Vector2(x+17,y+109),14,MUTED)
+	_text("The Hollow Belfry — Area Lv %d   •   3 phases" % MAPS.boss_level(state.map_unlocked,"bellkeeper"),Vector2(x+17,y+145),16,GOLD)
+	_button(Rect2(x+17,y+160,471,48),"ENTER BELFRY  /  6 SEALS","oath_action","enter",in_hideout and save_ok and state.can_begin_pinnacle())
+	draw_line(Vector2(x+17,y+228),Vector2(x+488,y+228),BORDER)
+	_text("THE PALE HUNT",Vector2(x+17,y+259),21,Color("#a5d5e4"))
+	_text("%d marks   •   %d quarries slain   •   %d victories" % [state.hunt_marks,state.hunt_kills,state.hart_wins],Vector2(x+17,y+286),15,MUTED)
+	_text("Blue trails: clear the room and approach all three.",Vector2(x+17,y+316),15,INK)
+	_text("A distant quarry appears. Hunt it for a mark and gear.",Vector2(x+17,y+338),14,MUTED)
+	_text("The Winter Court — Area Lv %d   •   Lingering frost" % MAPS.boss_level(state.map_unlocked,"hart"),Vector2(x+17,y+374),16,Color("#a5d5e4"))
+	_button(Rect2(x+17,y+390,471,48),"ENTER WINTER COURT  /  4 MARKS","oath_action","hart",in_hideout and save_ok and state.can_begin_hart())
+	_fit_text("Entry costs are consumed. Both arenas start from the refuge.",Vector2(x+17,y+474),13,470,MUTED)
 	var rx:=x+525
-	_panel(Rect2(rx,y+50,535,157))
-	_text("THE HOLLOW BELFRY",Vector2(rx+16,y+79),19,GOLD)
-	_text("Pinnacle guardian • 3 phases • depth 6 minimum",Vector2(rx+16,y+104),14,MUTED)
-	_text("Enter from the untouched dungeon entrance. Death costs the seals.",Vector2(rx+16,y+125),12,MUTED)
-	if arena: _button(Rect2(rx+16,y+139,503,47),"RETURN TO EXPEDITION","oath_action","return",oath_info.get("done",false))
-	else: _button(Rect2(rx+16,y+139,503,47),"ENTER BELFRY  /  6 SEALS","oath_action","enter",save_ok and oath_info.get("can_enter",false) and state.can_begin_pinnacle())
-	_panel(Rect2(rx,y+219,535,252))
-	_text("REWARD CACHE  %d / %d" % [state.oath_cache.size(),state.CACHE_CAPACITY],Vector2(rx+16,y+246),18,GOLD)
-	_text("Direct to bag; bypasses auto-salvage.",Vector2(rx+16,y+268),12,MUTED)
-	cache_page=clampi(cache_page,0,maxi(0,ceili(float(state.oath_cache.size())/4)-1))
-	_button(Rect2(rx+432,y+227,39,32),"‹","cache_prev",null,cache_page>0)
-	_button(Rect2(rx+477,y+227,39,32),"›","cache_next",null,(cache_page+1)*4<state.oath_cache.size())
-	for i in 4:
-		var index:=cache_page*4+i
+	_panel(Rect2(rx,y,535,500))
+	_text("LEAGUE CACHE  %d / %d" % [state.oath_cache.size(),state.CACHE_CAPACITY],Vector2(rx+16,y+31),22,GOLD)
+	_text("Claim directly to your bag; bypasses auto-salvage.",Vector2(rx+16,y+57),13,MUTED)
+	cache_page=clampi(cache_page,0,maxi(0,ceili(float(state.oath_cache.size())/8)-1))
+	_button(Rect2(rx+432,y+73,39,32),"‹","cache_prev",null,cache_page>0)
+	_button(Rect2(rx+477,y+73,39,32),"›","cache_next",null,(cache_page+1)*8<state.oath_cache.size())
+	_text("PAGE %d" % (cache_page+1),Vector2(rx+16,y+97),13,MUTED)
+	for i in 8:
+		var index:=cache_page*8+i
 		if index>=state.oath_cache.size(): break
 		var item:Dictionary=state.oath_cache[index]
-		var row:=Rect2(rx+16,y+279+i*43,503,39)
+		var row:=Rect2(rx+16,y+114+i*44,503,40)
 		draw_style_box(small_style,row)
 		_fit_text(item.name,row.position+Vector2(9,17),15,350,ITEMS.COLORS[item.rarity])
 		_text("Item Lv %d • %s" % [item.level,ITEMS.LABELS[item.rarity]],row.position+Vector2(9,32),11,MUTED)
-		_button(Rect2(row.end.x-104,row.position.y+2,100,35),"CLAIM","oath_claim",index,save_ok and state.inventory.size()<state.CAPACITY)
+		_button(Rect2(row.end.x-104,row.position.y+2,100,36),"CLAIM","oath_claim",index,save_ok and state.inventory.size()<state.CAPACITY)
 
 func _draw_auto()->void:
 	var r:=_modal_background("AUTO-SALVAGE")
@@ -882,7 +916,7 @@ func _draw_menu()->void:
 		if active: draw_rect(rect,GOLD,false,2)
 		_text("CHARACTER %d%s" % [i+1,"  •  ACTIVE" if active else ""],rect.position+Vector2(18,31),19,GOLD if active else INK)
 		var status:String=data.status
-		var details:="Empty save slot" if status=="empty" else ("Save unreadable" if status=="invalid" else "LEVEL %d   /   DEPTH %d   /   %s" % [data.get("level",1),data.get("depth",1),DUNGEONS.route_def(int(data.get("route",0))).name])
+		var details:="Empty save slot" if status=="empty" else ("Save unreadable" if status=="invalid" else "LEVEL %d   /   TIER %d UNLOCKED   /   REFUGE" % [data.get("level",1),data.get("map_unlocked",1)])
 		_text(details,rect.position+Vector2(18,72),17,RED if status=="invalid" else MUTED)
 		_button(Rect2(rect.end.x-225,rect.position.y+33,205,48),"NEW CHARACTER" if status=="empty" else ("CONTINUE" if active else "LOAD CHARACTER"),"switch_slot",i,status!="invalid")
 		if status!="empty": _button(Rect2(rect.end.x-414,rect.position.y+33,175,48),"RESET SLOT","reset_choose",i)
@@ -930,20 +964,51 @@ func _draw_bulk()->void:
 	_button(Rect2(x-260,508,245,56),"CANCEL","close")
 	_button(Rect2(x+15,508,245,56),"SALVAGE %d" % summary.count,"bulk_confirm",null,summary.count>0)
 
-func _draw_descent()->void:
-	var r:=_modal_background("CHOOSE YOUR DESCENT")
-	_text("Depth %d cleared  •  Choose the risk for your next expedition." % state.depth,r.position+Vector2(30,85),17,MUTED)
+func _draw_maps()->void:
+	var r:=_modal_background("WAYGATE  /  EXPEDITION CHARTS")
 	var x:=r.position.x+30
-	var y:=r.position.y+112
+	var y:=r.position.y+88
+	_text("%d / 16 tiers unlocked  •  %d completed" % [state.map_unlocked,state.completed_tiers.size()],Vector2(x,y),18,GOLD)
+	_text("Map tier = area level. Elite gear +1, guardian gear +2.",Vector2(x+550,y),14,MUTED)
+	map_selection=clampi(map_selection,1,MAPS.MAX_TIER)
+	for i in MAPS.MAX_TIER:
+		var tier:=i+1
+		var rect:=Rect2(x+(i%4)*269,y+17+floori(i/4.0)*75,253,69)
+		var unlocked:bool=tier<=state.map_unlocked
+		var available:bool=state.can_begin_map(tier,route_selection)
+		draw_style_box(small_style,rect)
+		if map_selection==tier: draw_rect(rect,TEAL,false,2)
+		elif tier in state.completed_tiers: draw_rect(rect,GOLD,false,1)
+		_text("T%02d" % tier,rect.position+Vector2(10,21),19,GOLD if available else MUTED)
+		_fit_text(MAPS.title(tier),rect.position+Vector2(66,21),15,181,INK if unlocked else MUTED)
+		var count:="UNLIMITED" if tier==1 else ("%d CHARTS" % state.chart_count(tier) if unlocked else "LOCKED")
+		_text(count,rect.position+Vector2(10,46),13,TEAL if available else MUTED)
+		if tier in state.completed_tiers: _text("CLEARED",rect.position+Vector2(168,46),12,GOLD)
+		ui_targets.append({"rect":rect,"action":"map_select","value":tier})
+	var ry:=y+327
+	_text("CHOOSE RISK",Vector2(x,ry),15,GOLD)
 	for i in DUNGEONS.ROUTES.size():
 		var route:Dictionary=DUNGEONS.ROUTES[i]
-		var rect:=Rect2(x,y+i*124,r.size.x-60,112)
+		var rect:=Rect2(x+i*359,ry+13,345,73)
 		draw_style_box(small_style,rect)
 		if route_selection==i: draw_rect(rect,GOLD,false,2)
-		_text(route.name.to_upper(),rect.position+Vector2(20,30),22,GOLD if route_selection==i else INK)
-		_fit_text(route.desc,rect.position+Vector2(20,65),16,rect.size.x-40,MUTED)
-		_text("Enemy life ×%.2f    Damage ×%.2f    Loot ×%.2f    XP ×%.2f    Item level +%d" % [route.health,route.damage,route.loot,route.xp,route.level],rect.position+Vector2(20,92),14,TEAL)
+		_text(route.name.to_upper(),rect.position+Vector2(12,22),17,GOLD if route_selection==i else INK)
+		_text("Life ×%.2f  •  Damage ×%.2f" % [route.health,route.damage],rect.position+Vector2(12,45),13,MUTED)
+		_text("Loot ×%.2f  •  XP ×%.2f" % [route.loot,route.xp],rect.position+Vector2(12,62),13,TEAL)
 		ui_targets.append({"rect":rect,"action":"route_select","value":i})
-	_text("Any uncollected ground loot stays behind when you leave.",Vector2(r.position.x+30,r.end.y-99),14,MUTED)
-	_button(Rect2(r.position.x+30,r.end.y-84,510,52),"REPLAY DEPTH %d" % state.depth,"route_replay")
-	_button(Rect2(r.end.x-540,r.end.y-84,510,52),"DESCEND TO DEPTH %d" % mini(500,state.depth+1),"route_descend")
+	var next:=r.end.y-71
+	_panel(Rect2(x,next-8,1060,64))
+	_fit_text("T%d — %s" % [map_selection,MAPS.title(map_selection)],Vector2(x+14,next+14),18,655,GOLD)
+	var can:bool=state.can_begin_map(map_selection,route_selection) and oath_info.get("save_ok",false)
+	var detail:="T1 always available; completion replaces chart and unlocks next." if can else ("Complete the previous tier first." if map_selection>state.map_unlocked else "No charts available; run a lower tier.")
+	_fit_text(detail,Vector2(x+14,next+38),13,650,MUTED)
+	_button(Rect2(x+706,next,340,49),"ENTER PORTAL  /  T%d" % map_selection,"map_enter",null,can)
+
+func _draw_return_confirm()->void:
+	var r:=_modal_background("RETURN TO REFUGE")
+	var x:=r.get_center().x
+	_center_text("Leave this encounter?",Vector2(x,226),28,GOLD)
+	_center_text("Uncollected ground loot and unfinished league rewards stay behind.",Vector2(x,292),17,MUTED)
+	_center_text("Consumed maps and pinnacle entry costs are not refunded.",Vector2(x,329),17,MUTED)
+	_button(Rect2(x-260,435,240,55),"STAY","close")
+	_button(Rect2(x+20,435,240,55),"RETURN HOME","home_confirm")

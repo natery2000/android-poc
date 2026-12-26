@@ -2,7 +2,17 @@
 
 An offline isometric loot-driven ARPG in Godot 4.8, with original world, terminology, assets and mechanics. The Signal Foundry prototype is preserved in `archive/signal-foundry-poc`.
 
-## Milestone 0.6 — The Bellkeeper’s Oath
+## Milestone 0.7 — Hearthstone Refuge & The Pale Hunt
+
+- **Hideout:** every character logs into the safe Hearthstone Refuge, with a Waygate for maps and the Leagues panel for both pinnacle bosses and their shared persistent 24-slot reward cache. Return HOME at any time with confirmation; leaving an unfinished encounter forfeits the entry cost, uncollected ground loot and unbanked encounter rewards. Death returns to the refuge. Relog does not resume a map.
+- **Fixed endgame:** 16 named map tiers, procedurally generated 10–16 room layouts across three environmental styles. Safe entry room, terminal guardian before the exit, guardian + 75% ordinary foes to clear. T1 unlimited. Higher charts are consumed on entry; completion returns a same-tier chart plus one next-tier chart, unlocks the next tier (cap 16), and opens the exit. Elites can drop replacement charts. Risk influences density/difficulty and reward quantity, not item level. Three selectable risk profiles rather than craftable chart affixes in this milestone.
+- **Item level and crafting:** area level = map tier (1–16); ordinary items = area level, elite items = area +1, guardian items = area +2 (maximum new drop iLvl18). Both pinnacle arenas scale to unlocked tier, with minimum levels 6/10, and award guardian-level gear. Every craft uses the original item level, including the weighted grade and affix-slot eligibility. T5/T4/T3/T2/T1 unlock at 1/4/7/10/13; the inspector shows its best possible tier. New high-level T1-only affixes Rending (iLvl16 increased physical damage), Forked (iLvl17 +1 projectile), Illuminated (iLvl18 fixed +2 skill ranks). All legacy item levels, rolls and base stats remain valid.
+- **Oath mobile flow:** clear nearby ordinary foes and tap the in-world bell button, not a modal. Three-second telegraph with spawn warning circles on the far side gives time to reposition. Bank or escalate after the first two cleared waves; the third automatically banks all six seals, gear, and materials without a tap. The Belfry entry is now in the refuge rather than a map entrance.
+- **The Pale Hunt:** three blue trail signs in ordinary rooms. Clear nearby foes, approach to mark each sign automatically, then hunt the quarry revealed in the farthest traced room. Slay the quarry for one persistent mark and exclusive rare reward; claim from league cache. Spend four marks from the refuge for the Winter Court, a separate frost arena. The Hart alternates charged strikes and lingering frost patches; avoid standing in the hazard. Victory awards two Mythics including Hartbound Mantle. Quarry Treads and Rimeblood Band are exclusive Hunt bases.
+- **Migration:** schema 7 converts old depth to a capped unlocked map tier and supplies two charts at each newly unlocked tier above 1, preserving gear, currency, levels, mastery, tree, existing league rewards and character slots. APK version code 7; same pinned signing certificate. Enemy simulation bounded by proximity; distant active condition ticks still run. Performance and combat balance require real-device feedback.
+- **Next releases:** see [Itemization audit and backlog](ITEMIZATION_BACKLOG.md) for missing bases, affixes, skill synergies and concrete implementation priorities.
+
+## Milestone 0.6 (historical) — The Bellkeeper’s Oath
 
 - **Boss and descent:** every generated dungeon ends in a dedicated exit chamber with exactly one entrance, through the guardian chamber. The iron barrier physically blocks the final room until the guardian and 75% ordinary-enemy quota are complete. The introductory open court remains a separate tutorial.
 - **Disciplines:** 70 nodes organized into 12 logical paths within Iron (Guard, Vitality, Strike), Veil (Focus, Spellcraft, Ward), Trail (Agility, Precision, Projectiles), and Elements (Fire, Frost, Storm). All previous IDs remain, but their prerequisites have been rearranged. Schema 6 refunds existing allocations once, at no cost, preserving total earned points, levels, gear, other progress and character slots. Overview cards show investment by path.
@@ -13,7 +23,7 @@ An offline isometric loot-driven ARPG in Godot 4.8, with original world, termino
 - **Reward cache:** 16 persistent slots, explicit claim to bag, bypasses auto-salvage. New trials/arena require enough free cache slots. Three league-only bases are never ordinary ground drops and can be crafted normally after claiming.
 - Signed APK version code 6; schema 6 (migrates versions 1–5). Debug build retains the original package and pinned owner certificate. Combat balance still needs real-device tuning.
 
-## Milestone 0.5 — Character Workshop
+## Milestone 0.5 (historical) — Character Workshop
 
 - **Safe entrances:** no generated enemies in the dungeon entry room; the introductory court's entrance pack moved out. Monsters may still pursue the player once combat begins.
 - **Slower progression:** XP per level is now `84 + 52*(level-1) + 3*(level-1)^2` instead of `28 + 22*(level-1)`. Existing levels, points and earned mastery ranks stay intact. Mastery requirements doubled and kill awards reduced from 3/9 to 2/5. First-time and early-game pacing are intended to be slower; exact tuning awaits device playtests.
@@ -26,7 +36,7 @@ An offline isometric loot-driven ARPG in Godot 4.8, with original world, termino
 - **Character menu:** tap Menu (or M on desktop), resume, create/load three independent local character slots. Slot 1 retains the original save path; slot 2/3 use separate files. Reset a slot only via explicit confirmation. Active slot remembered between launches; save on switching. Schema 5 stores per-character salvage options and migrates schemas 1–4 without requiring uninstall. First boot continues the active character directly. External save backup/export is a future improvement.
 - Android builds retain the pinned permanent certificate and version code 5. CI performs actual install, touch interactions, schema-4 migration, compare/craft, auto-salvage opt-in, create/switch slot and byte-preserving version upgrade.
 
-## Milestone 0.4 — The Descent
+## Milestone 0.4 (historical) — The Descent
 
 - The Broken Court is the introductory encounter. Subsequent runs generate 7–9 connected rooms with branching corridors, collision walls, navigation and wall-aware combat. Three distinct area styles: Sunken Ossuary, Hollow Cloister and Ashen Bastion.
 - Three enemy archetypes (warden, marksman, brute), stronger Vowed elites, three guardian variants with alternating telegraphs and an enraged half-health phase. Clear 75% of dungeon enemies and defeat the guardian to unlock the gate; the intro still requires a full clear.
@@ -61,15 +71,15 @@ The next build-diversity milestone preserves 0.1/0.2 progression and replaces th
 
 ### Equipment and crafting
 
-- 26 item bases, 8 slots (weapon, offhand, head, armor, hands, feet, charm, ring), 44 explicit affix definitions, built-in implicits, 36 inventory slots.
-- Affixes have weighted eligibility by slot, minimum item level, modifier group, prefix/suffix, and five progressively stronger weighted tiers (displayed T5/T4/T3/T2/T1) unlocked at item levels 1/4/7/10/13. Mod groups are mutually exclusive. Common has no affixes, Fine has 1 prefix and 1 suffix maximum, Rare/Mythic have 3 of each maximum; higher rarities normally generate more mods. Item level scales with depth and character level.
+- 29 item bases, 8 slots (weapon, offhand, head, armor, hands, feet, charm, ring), 47 explicit affix definitions, built-in implicits, 36 inventory slots.
+- Affixes have weighted eligibility by slot, minimum item level, modifier group, prefix/suffix, and five progressively stronger weighted tiers (displayed T5/T4/T3/T2/T1) unlocked at item levels 1/4/7/10/13. Mod groups are mutually exclusive. Common has no affixes, Fine has 1 prefix and 1 suffix maximum, Rare/Mythic have 3 of each maximum; higher rarities normally generate more mods. New item level derives solely from map area level and enemy rank, never character level or risk.
 - Three currencies: dust from kills/salvage, shards from fine+ salvage and kills, sigils from rare+ salvage and guardians.
 - **Temper** (5 dust) rerolls all explicit modifiers at the same rarity.
 - **Inscribe** (3 dust) adds one eligible modifier if there's room.
 - **Refine** (1 shard) rerolls numeric values on existing tiers without changing mod identities.
 - **Ascend** (1 sigil) raises rarity and adds eligible mods, retaining existing mods.
 - All crafts preserve item identity/base/level/implicit and are transactional: invalid actions cannot spend currency. Inspect base values, implicits, explicit mod sides/tiers, equipment and stats; equip or remove non-weapon gear.
-- Save schema 6 migrates schemas 1–5 item identities, existing roll values, character level, XP, talent points and inventory. The same local save path is used, mastery and skill links are saved, full precision is serialized and derived item values validated. Death or relaunch resets the current encounter, not character progress.
+- Save schema 7 migrates schemas 1–6 item identities, existing roll values, character level, XP, talent points and inventory. The same local save path is used, mastery and skill links are saved, full precision is serialized and derived item values validated. Death or relaunch returns to the refuge, retaining character progress but not the encounter.
 
 ### Controls
 
@@ -79,6 +89,7 @@ The next build-diversity milestone preserves 0.1/0.2 progression and replaces th
 | Combat slots (assignable) | 1 / 2 / 3 / 4 |
 | Step / Tonic | Space / Q |
 | Gear / Talents / Grimoire / Menu | I / T / K / M |
+| Waygate / Leagues / Home | Mouse buttons |
 | Touch buttons | Mouse buttons |
 | Close panel | Escape |
 
@@ -96,6 +107,7 @@ Attacks aim toward eligible enemies; loot auto-collects within pickup radius.
 | `scripts/models/skillbook.gd` | Active skills, unlock levels, mastery, support eligibility |
 | `scripts/models/combat.gd` | Tagged skill packets, accuracy, crit, block, mitigation and estimates |
 | `scripts/models/conditions.gd` | Pure condition application/ticking/expiry |
+| `scripts/models/maps.gd` | Fixed chart catalog, area levels, item levels and pinnacle scaling |
 | `scripts/models/dungeons.gd` | Deterministic room graphs, routes, occupancy, path grid and risk modifiers |
 | `scripts/world.gd` | Procedural geometry, collision, path steering and encounter layout |
 | `scripts/hero.gd`, `scripts/enemy.gd` | Movement, AI, defense profiles and visual telegraphs |
@@ -110,7 +122,7 @@ godot --headless --script tests/run_tests.gd -- --test
 godot --path .
 ```
 
-GitHub Actions produce a signed ARM64 debug APK, x86_64 emulator APK, and desktop previews (including seeded illustrative item, skill links and graph examples). The Android smoke job installs and launches on API 29, validates rendered pixels, exercises touch combat/movement/new skill and opens gear/stats, links a support and allocates a talent. A second fixture launch tests a dungeon, Refine, locking and exact-rarity salvage, verifying the actual resulting saved inventory. Download artifacts from a successful run. ### Persistent prototype signing
+GitHub Actions produce a signed ARM64 debug APK, x86_64 emulator APK, and desktop previews (including seeded illustrative item, skill links and graph examples). The Android smoke job installs and launches on API 29, validates rendered pixels, exercises touch combat/movement/new skill and opens gear/stats, links a support and allocates a talent. A second fixture launch tests schema migration in the refuge, Refine, locking and exact-rarity salvage, verifying the saved inventory. Additional real touch checks exercise map entry, return home, skills and both pinnacle portal entries. Download artifacts from a successful run. ### Persistent prototype signing
 
 The APK identity is unchanged. Android requires the same signing certificate for upgrades. Previous builds used unrelated disposable keys. To make future updates work in-place, generate a key **once** outside the repo:
 

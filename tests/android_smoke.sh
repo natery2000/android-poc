@@ -82,22 +82,46 @@ top = (height - 720 * scale) / 2
 print(round(left + 147 * scale), round(top + 568 * scale), round(left + 159 * scale), round(top + 561 * scale), round(left + 1052 * scale), round(top + 620 * scale), round(left + 1102 * scale), round(top + 39 * scale), round(left + 1187 * scale), round(top + 374 * scale), round(left + 810 * scale), round(top + 136 * scale), round(left + 1140 * scale), round(top + 87 * scale), round(left + 995 * scale), round(top + 39 * scale), round(left + 710 * scale), round(top + 339 * scale), round(left + 1210 * scale), round(top + 39 * scale), round(left + 1100 * scale), round(top + 634 * scale))
 PY
 )
+tap_ui() {
+  local p
+  p=$(python3 - "$1" "$2" <<'PY2'
+import struct,sys
+with open("build/emulator-smoke/launch.png","rb") as f: w,h=struct.unpack(">II",f.read(24)[16:24])
+s=min(w/1280,h/720)
+print(round((w-1280*s)/2+float(sys.argv[1])*s),round((h-720*s)/2+float(sys.argv[2])*s))
+PY2
+)
+  adb shell input tap $p
+}
+wait_for_marker GRAVENWAKE_HIDEOUT 10
+tap_ui 850 39
+wait_for_marker GRAVENWAKE_MAP_PANEL 20
+sleep 2
+adb exec-out screencap -p > build/emulator-smoke/maps.png
+tap_ui 990 626
+wait_for_marker "GRAVENWAKE_MAP 1 0" 60
+sleep 4
+adb exec-out screencap -p > build/emulator-smoke/map-entry.png
+# The entry room is deliberately empty. Follow the guaranteed north corridor.
+# Start inside the joystick and drag upward relative to the landscape canvas.
+read -r jx jy jx2 jy2 < <(python3 - <<'PY2'
+import struct
+with open("build/emulator-smoke/launch.png","rb") as f: w,h=struct.unpack(">II",f.read(24)[16:24])
+s=min(w/1280,h/720)
+print(*(round(v) for x,y in [(118,565),(118,538)] for v in ((w-1280*s)/2+x*s,(h-720*s)/2+y*s)))
+PY2
+)
+adb shell input swipe "$jx" "$jy" "$jx2" "$jy2" 2800
+wait_for_marker GRAVENWAKE_MOVED 15
 adb shell input tap "$sx" "$sy"
-wait_for_marker GRAVENWAKE_CAST 15
-wait_for_marker GRAVENWAKE_HIT 15
+wait_for_marker GRAVENWAKE_CAST 20
+if ! wait_for_marker GRAVENWAKE_HIT 5; then
+  adb shell input swipe "$jx" "$jy" "$jx2" "$jy2" 1500
+  adb shell input tap "$sx" "$sy"
+  wait_for_marker GRAVENWAKE_HIT 20
+fi
 adb shell input tap "$fx" "$fy"
 wait_for_marker "GRAVENWAKE_SKILL rime" 15
-# Start inside the joystick but off-center and sustain the input. SwiftShader
-# can render very slowly; a short center-to-edge swipe may begin and end
-# between physics ticks. Still require movement beyond the original threshold.
-adb shell input swipe "$x0" "$y0" "$x1" "$y1" 3000
-if ! wait_for_marker GRAVENWAKE_MOVED 5; then
-  adb shell input swipe "$x0" "$y0" "$x1" "$y1" 5000
-  if ! wait_for_marker GRAVENWAKE_MOVED 15; then
-    adb exec-out screencap -p > build/emulator-smoke/movement-failure.png
-    exit 1
-  fi
-fi
 sleep 2
 adb shell pidof "$package"
 adb exec-out screencap -p > build/emulator-smoke/after-touch.png
@@ -149,7 +173,7 @@ fi
 adb shell "run-as $package sh -c 'cat > $save_path'" < build/smoke-save.json
 adb logcat -c
 adb shell am start -W -n "$component"
-wait_for_marker "GRAVENWAKE_DUNGEON 2 1" 60
+wait_for_marker GRAVENWAKE_HIDEOUT 60
 wait_for_marker GRAVENWAKE_READY 30
 dungeon_rendered=false
 for ((i=0; i<45; i++)); do
@@ -225,7 +249,8 @@ assert ids == [item["id"] for i,item in enumerate(before["inventory"]) if i!=2],
 assert set(after["locked_items"])=={before["inventory"][0]["id"],before["inventory"][1]["id"]}
 assert after["dust"]==before["dust"]+1 and after["shards"]==before["shards"]-1
 assert after["equipment"]==before["equipment"]
-assert after["version"]==6 and after["auto_salvage"]==[0], "Schema migration or auto-salvage persist failed"
+assert after["version"]==7 and after["auto_salvage"]==[0], "Schema migration or auto-salvage persist failed"
+assert after["map_tier"]==2 and after["map_unlocked"]==2 and after["map_stock"][1]==2 and after["completed_tiers"]==[1]
 assert after["allocated"]==[] and after["points"]==8, "Legacy allocation was not fully refunded"
 old=before["inventory"][3]["affixes"]; new=after["inventory"][2]["affixes"]
 assert [(a["id"],a["tier"]) for a in old]==[(a["id"],a["tier"]) for a in new]
@@ -254,7 +279,7 @@ adb exec-out run-as "$package" cat "$slot_two" > build/emulator-smoke/slot-two.j
 python3 - <<'PY2'
 import json
 fresh=json.load(open("build/emulator-smoke/slot-two.json"))
-assert fresh["level"]==1 and fresh["depth"]==1 and fresh["inventory"]==[] and fresh["auto_salvage"]==[]
+assert fresh["level"]==1 and fresh["map_tier"]==1 and fresh["map_unlocked"]==1 and fresh["inventory"]==[] and fresh["auto_salvage"]==[]
 print("PROFILE_NEW_OK: independent level 1 character")
 PY2
 adb shell input tap "$mx" "$my"
@@ -298,9 +323,9 @@ adb exec-out run-as "$package" cat "$save_path" > build/emulator-smoke/upgrade-s
 cmp build/emulator-smoke/profile-return.json build/emulator-smoke/upgrade-save.json
 adb logcat -c
 adb shell am start -W -n "$component"
-wait_for_marker "GRAVENWAKE_DUNGEON 2 1" 60
+wait_for_marker GRAVENWAKE_HIDEOUT 60
 wait_for_marker GRAVENWAKE_READY 30
-echo "UPGRADE_OK: versionCode $version_before -> $version_after, existing save byte-for-byte identical, relaunched on saved depth"
+echo "UPGRADE_OK: versionCode $version_before -> $version_after, existing save byte-for-byte identical, relaunched in the refuge"
 # Seed the disposable test installation with a legal league-entry state.
 # The shipped APK does not contain any debug economy override.
 adb shell am force-stop "$package"
@@ -308,25 +333,15 @@ python3 - <<'PY2'
 import json
 s=json.load(open("build/emulator-smoke/profile-return.json"))
 s["oath_seals"]=6
+s["hunt_marks"]=4
 json.dump(s,open("build/emulator-smoke/league-fixture.json","w"))
 PY2
 adb shell "run-as $package sh -c 'cat > $save_path'" < build/emulator-smoke/league-fixture.json
 adb logcat -c
 adb shell am start -W -n "$component"
-wait_for_marker "GRAVENWAKE_DUNGEON 2 1" 60
+wait_for_marker GRAVENWAKE_HIDEOUT 60
 wait_for_marker GRAVENWAKE_READY 30
 # Convert coordinates using the same verified screenshot dimensions.
-tap_ui() {
-  local p
-  p=$(python3 - "$1" "$2" <<'PY2'
-import struct,sys
-with open("build/emulator-smoke/launch.png","rb") as f: w,h=struct.unpack(">II",f.read(24)[16:24])
-s=min(w/1280,h/720)
-print(round((w-1280*s)/2+float(sys.argv[1])*s),round((h-720*s)/2+float(sys.argv[2])*s))
-PY2
-)
-  adb shell input tap $p
-}
 sleep 4
 tap_ui 995 39
 wait_for_marker GRAVENWAKE_SKILLBOOK 20
@@ -339,25 +354,52 @@ tap_ui 300 629
 wait_for_marker "GRAVENWAKE_BIND censer" 20
 tap_ui 1140 87
 sleep 2
+tap_ui 850 39
+wait_for_marker GRAVENWAKE_MAP_PANEL 20
+sleep 2
+tap_ui 500 185
+tap_ui 990 626
+wait_for_marker "GRAVENWAKE_MAP 2 0" 60
+sleep 4
 tap_ui 1183 613
 wait_for_marker "GRAVENWAKE_SKILL fault" 20
 tap_ui 1052 620
 wait_for_marker "GRAVENWAKE_SKILL censer" 20
+tap_ui 850 39
+sleep 2
+adb logcat -c
+tap_ui 780 460
+wait_for_marker GRAVENWAKE_HIDEOUT 60
+sleep 3
 tap_ui 460 39
 wait_for_marker GRAVENWAKE_OATH_PANEL 20
 sleep 2
 adb exec-out screencap -p > build/emulator-smoke/oath.png
-tap_ui 897 295
+tap_ui 360 315
 wait_for_marker "GRAVENWAKE_PINNACLE 1" 60
 sleep 5
 adb exec-out screencap -p > build/emulator-smoke/belfry.png
+tap_ui 850 39
+sleep 2
+adb logcat -c
+tap_ui 780 460
+wait_for_marker GRAVENWAKE_HIDEOUT 60
+sleep 3
+tap_ui 460 39
+wait_for_marker GRAVENWAKE_OATH_PANEL 20
+sleep 2
+tap_ui 360 545
+wait_for_marker "GRAVENWAKE_HART 1" 60
+sleep 5
+adb exec-out screencap -p > build/emulator-smoke/hart.png
 adb exec-out run-as "$package" cat "$save_path" > build/emulator-smoke/league-result.json
 python3 - <<'PY2'
 import json
 s=json.load(open("build/emulator-smoke/league-result.json"))
-assert s["oath_seals"]==0 and s["pinnacle_attempts"]==1 and s["depth"]==2 and s["expedition"]==1
+assert s["oath_seals"]==0 and s["pinnacle_attempts"]==1 and s["map_tier"]==2 and s["expedition"]==2
+assert s["map_stock"][1]==1 and s["hunt_marks"]==0 and s["hart_attempts"]==1
 assert s["loadout"][:2]==["fault","censer"]
-print("LEAGUE_OK: both skills cast, Oath opened, six seals spent, separate pinnacle arena entered")
+print("LEAGUE_OK: map portal, both skills cast, returned to refuge, seals and marks spent, both separate pinnacle arenas entered")
 PY2
 adb logcat -d -v brief > build/emulator-smoke/live-log.txt
 if grep -E 'SCRIPT ERROR:|FATAL EXCEPTION|SceneShaderGLES3: Program linking failed' build/emulator-smoke/live-log.txt; then

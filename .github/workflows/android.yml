@@ -57,7 +57,10 @@ jobs:
           test -s build/preview-talents.png
           test -s build/preview-salvage.png
           test -s build/preview-dungeon.png
-          test -s build/preview-descent.png
+          test -s build/preview-maps.png
+          test -s build/preview-bell.png
+          test -s build/preview-warning.png
+          test -s build/preview-hart.png
           test -s build/preview-oath.png
           test -s build/preview-belfry.png
           python3 tests/check_scene_image.py build/preview.png
@@ -78,7 +81,10 @@ jobs:
             build/preview-talents.png
             build/preview-salvage.png
             build/preview-dungeon.png
-            build/preview-descent.png
+            build/preview-maps.png
+            build/preview-bell.png
+            build/preview-warning.png
+            build/preview-hart.png
             build/preview-oath.png
             build/preview-belfry.png
           if-no-files-found: error

@@ -34,6 +34,7 @@ var strike_radius:=1.8
 var strike_damage:=12.0
 var strike_type:="physical"
 var strike_spell:=false
+var strike_hazard:=false
 var alerted:=false
 var nav_delay:=0.0
 var nav_heading:=Vector3.ZERO
@@ -82,10 +83,15 @@ func configure(type: String,depth: int,risk:Dictionary={},is_elite:bool=false,st
 				label_name="The Veiled Prior"; max_hp*=1.08; tint=Color("#515b48"); attack_type="void"; defenses.void_res=0.35
 			"bellkeeper":
 				label_name="The Uncrowned Bellkeeper"; max_hp*=4.2; attack_damage*=1.12; tint=Color("#75644b"); defenses.void_res=0.28; defenses.block=0.06
+			"quarry":
+				label_name="The Pale Quarry"; max_hp*=1.55; attack_damage*=0.95; speed=3.0; tint=Color("#6f9399"); attack_type="frost"; defenses.frost_res=0.30; defenses.fire_res=-0.10; defenses.block=0.04
+			"hart":
+				label_name="The Hart of Winter"; max_hp*=3.9; attack_damage*=1.05; speed=2.4; tint=Color("#718d94"); attack_type="frost"; defenses.frost_res=0.38; defenses.fire_res=-0.08; defenses.block=0.04
 			"forge":
 				label_name="The Furnace Castellan"; max_hp*=1.32; tint=Color("#824d39"); attack_type="fire"; defenses.fire_res=0.38
 		if boss_style!="": reach=6.0; trigger_dist=12
-		if boss_style=="bellkeeper": reach=8.0; trigger_dist=22.0
+		if boss_style in ["bellkeeper","hart"]: reach=8.0; trigger_dist=22.0
+		if boss_style=="quarry": reach=5.2; trigger_dist=10.0
 	max_hp*=float(risk.get("health",1.0))
 	attack_damage*=float(risk.get("damage",1.0))
 	speed*=float(risk.get("speed",1.0))
@@ -102,7 +108,7 @@ func _ready() -> void:
 	collision_mask=1
 	var bounds:=CollisionShape3D.new()
 	var shape:=CapsuleShape3D.new()
-	var scale_factor:=1.5 if kind=="guardian" else (1.16 if elite or kind=="brute" else 1.0)
+	var scale_factor:=1.8 if boss_style=="hart" else (1.5 if kind=="guardian" else (1.16 if elite or kind=="brute" else 1.0)) # apex silhouette
 	shape.radius=0.45*scale_factor
 	shape.height=1.5*scale_factor
 	bounds.shape=shape
@@ -153,6 +159,18 @@ func _ready() -> void:
 			var angle:=TAU*float(i)/6
 			GEO.box(visual,Vector3(0.08,0.30,0.08),bronze,Vector3(cos(angle)*0.24,1.94,sin(angle)*0.24))
 		GEO.cloth_panel(visual,GEO.material(Color("#62414a")),Vector3(0,0.87,0.31),0.78,1.20,0.25)
+	if boss_style in ["hart","quarry"]:
+		var ivory:=GEO.material(Color("#c7c9bf"))
+		var ice:=GEO.material(Color("#9bdcf2"),0.5)
+		GEO.box(visual,Vector3(0.28,0.18,0.12),ivory,Vector3(0,1.58,-0.21))
+		GEO.sphere(visual,0.065,ice,Vector3(0,1.50,-0.29))
+		for side in [-1.0,1.0]:
+			var horn:=GEO.cylinder(visual,0.09,0.83,ivory,Vector3(side*0.31,2.00,0.02),6,0.015)
+			horn.rotation.z=-side*0.46
+			for j in 2:
+				var branch:=GEO.cylinder(visual,0.056,0.41,ivory,Vector3(side*(0.42+j*0.11),2.09+j*0.20,0),5,0.01)
+				branch.rotation.z=-side*0.82
+		GEO.cloth_panel(visual,GEO.material(Color("#42666e")),Vector3(0,0.84,0.31),0.78,1.17,0.23)
 	if elite:
 		var badge:=GEO.material(Color("#d9ab62"),0.5)
 		GEO.box(visual,Vector3(0.64,0.13,0.40),badge,Vector3(0,1.27,0))
@@ -184,6 +202,7 @@ func _prepare_attack(target:Vector3,dir:Vector3)->void:
 	strike_damage=attack_damage
 	strike_type=attack_type
 	strike_spell=kind=="caster"
+	strike_hazard=false
 	var aimed:=kind in ["caster","marksman"]
 	windup=0.75 if kind=="guardian" else 0.58
 	if kind=="brute": windup=0.95
@@ -210,6 +229,20 @@ func _prepare_attack(target:Vector3,dir:Vector3)->void:
 				strike_type=["void","physical","fire"][pattern]
 				strike_radius=[2.4,3.7,3.2][pattern]
 				windup=[0.75,1.05,1.35][pattern]
+			"quarry":
+				aimed=heavy
+				strike_spell=heavy
+				strike_type="frost" if heavy else "physical"
+				strike_radius=2.1 if heavy else 2.8
+				windup=1.15 if heavy else 0.65
+			"hart":
+				var pattern:=attack_cycle%3
+				aimed=pattern!=1
+				strike_spell=aimed
+				strike_type="frost" if aimed else "physical"
+				strike_radius=[2.6,3.4,2.9][pattern]
+				windup=[0.95,1.05,1.35][pattern]
+				strike_hazard=pattern==2 or (hp/max_hp<0.25 and aimed)
 			"forge":
 				aimed=heavy
 				strike_spell=heavy
@@ -254,11 +287,11 @@ func tick(delta: float,target: Vector3,separation: Vector3,world=null) -> Dictio
 			recovery=1.35 if kind in ["caster","marksman"] else 0.85
 			if kind=="guardian" and hp/max_hp<0.5: recovery*=0.72
 			move_and_slide()
-			return {"position":target_pos,"radius":strike_radius,"damage":strike_damage,"type":strike_type,"tags":["spell"] if strike_spell else ["attack"]}
+			return {"position":target_pos,"radius":strike_radius,"damage":strike_damage,"type":strike_type,"tags":["spell"] if strike_spell else ["attack"],"hazard":strike_hazard}
 	elif recovery>0:
 		recovery-=delta*conditions.move_factor()
 		telegraph.visible=false
-	elif dist<reach and clear and (kind!="guardian" or boss_style=="" or dist<3.5 or attack_cycle%2==1 or boss_style in ["cloister","bellkeeper"]):
+	elif dist<reach and clear and (kind!="guardian" or boss_style=="" or dist<3.5 or attack_cycle%2==1 or boss_style in ["cloister","bellkeeper","hart"]):
 		_prepare_attack(target,dir)
 	else:
 		nav_delay-=delta

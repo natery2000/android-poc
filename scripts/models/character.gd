@@ -4,12 +4,25 @@ const TALENTS = preload("res://scripts/models/talents.gd")
 const STATS = preload("res://scripts/models/stats.gd")
 const BOOK = preload("res://scripts/models/skillbook.gd")
 const COMBAT = preload("res://scripts/models/combat.gd")
+const MAPS=preload("res://scripts/models/maps.gd")
 const CAPACITY := 36
 const BASE_STATS = STATS.DEFAULTS
 var level := 1
 var xp := 0
 var points := 1
-var depth := 1
+var map_tier:=1
+var map_unlocked:=1
+var map_stock:Array=MAPS.stock()
+var completed_tiers:Array=[]
+var map_rewarded:=-1
+var maps_migrated:=false
+const HUNT_COST:=4
+var hunt_marks:=0
+var hunt_claimed:=-1
+var hunt_kills:=0
+var hart_attempts:=0
+var hart_wins:=0
+var hart_claim_attempt:=0
 var dust := 0
 var shards := 0
 var sigils := 0
@@ -18,7 +31,7 @@ var expedition := 0
 var route := 0
 const OATH_COST:=6
 const OATH_SEALS:=[1,3,6]
-const CACHE_CAPACITY:=16
+const CACHE_CAPACITY:=24
 var oath_seals:=0
 var oath_attempted:=-1
 var oath_claimed:=-1
@@ -42,7 +55,18 @@ func initialize(seed_value := 743127) -> void:
 	level = 1
 	xp = 0
 	points = 1
-	depth = 1
+	map_tier=1
+	map_unlocked=1
+	map_stock=MAPS.stock()
+	completed_tiers=[]
+	map_rewarded=-1
+	maps_migrated=false
+	hunt_marks=0
+	hunt_claimed=-1
+	hunt_kills=0
+	hart_attempts=0
+	hart_wins=0
+	hart_claim_attempt=0
 	dust = 0
 	shards = 0
 	sigils = 0
@@ -198,15 +222,79 @@ func bulk_salvage(rarity:int)->Dictionary:
 		if int(inventory[index].rarity)==rarity and not is_locked(inventory[index].id): salvage(index)
 	return summary
 
-func begin_expedition(next_route:int,replay:bool=false)->void:
-	if not replay: depth=mini(depth+1,500)
-	route=clampi(next_route,0,2)
-	expedition=mini(expedition+1,1000000000)
+func can_begin_map(tier:int,chosen_route:int)->bool:
+	return tier>=1 and tier<=MAPS.MAX_TIER and tier<=map_unlocked and chosen_route>=0 and chosen_route<=2 and (tier==1 or chart_count(tier)>0)
+
+func chart_count(tier:int)->int:
+	return int(map_stock[tier-1]) if tier>=1 and tier<=MAPS.MAX_TIER else 0
+
+func grant_chart(tier:int,amount:=1)->bool:
+	if tier<2 or tier>MAPS.MAX_TIER or amount<1: return false
+	map_stock[tier-1]=mini(9999,chart_count(tier)+amount)
+	return true
+
+func begin_map(tier:int,chosen_route:int)->bool:
+	if not can_begin_map(tier,chosen_route): return false
+	if tier>1: map_stock[tier-1]-=1
+	map_tier=tier
+	route=chosen_route
+	expedition+=1
+	return true
+
+# Completion guarantees sustain and the next chart, and happens once per run.
+func complete_map()->bool:
+	if expedition<=0 or map_rewarded==expedition: return false
+	map_rewarded=expedition
+	if map_tier not in completed_tiers: completed_tiers.append(map_tier)
+	grant_chart(map_tier)
+	var next:=mini(MAPS.MAX_TIER,map_tier+1)
+	grant_chart(next)
+	map_unlocked=maxi(map_unlocked,next)
+	return true
+
+# League rewards use the same guarded cache. The active encounter is not saved.
+func can_hunt()->bool:
+	return hunt_claimed!=expedition and expedition>0 and oath_cache.size()<=CACHE_CAPACITY-1
+
+func claim_hunt()->bool:
+	if not can_hunt(): return false
+	hunt_claimed=expedition
+	hunt_marks+=1
+	hunt_kills+=1
+	dust+=8
+	shards+=2
+	var r:=RandomNumberGenerator.new()
+	r.seed=run_seed+expedition*97213
+	oath_cache.append(ITEMS.roll(r,MAPS.item_level(map_tier,true),2,["huntspur","rimeband"][r.randi_range(0,1)]))
+	return true
+
+func can_begin_hart()->bool:
+	return hunt_marks>=HUNT_COST and oath_cache.size()<=CACHE_CAPACITY-2
+
+func begin_hart()->bool:
+	if not can_begin_hart(): return false
+	hunt_marks-=HUNT_COST
+	hart_attempts+=1
+	return true
+
+func claim_hart()->bool:
+	if hart_attempts<=0 or hart_claim_attempt==hart_attempts or oath_cache.size()>CACHE_CAPACITY-2: return false
+	hart_claim_attempt=hart_attempts
+	hart_wins+=1
+	var r:=RandomNumberGenerator.new()
+	r.seed=run_seed+hart_attempts*72319+expedition*18331
+	var ilvl:=MAPS.item_level(MAPS.boss_level(map_unlocked,"hart"),false,true)
+	oath_cache.append(ITEMS.roll(r,ilvl,3,"hartmantle"))
+	oath_cache.append(ITEMS.roll(r,ilvl,3,["huntspur","rimeband"][r.randi_range(0,1)]))
+	dust+=24
+	shards+=7
+	sigils+=3
+	return true
 
 # Encounters are paid/marked at entry, rewards committed only on a bank or victory.
 # The game owns live combat; this model owns persistent economic transactions.
 func can_begin_oath()->bool:
-	return depth>=2 and oath_attempted!=expedition and oath_cache.size()<=CACHE_CAPACITY-3
+	return expedition>0 and oath_attempted!=expedition and oath_cache.size()<=CACHE_CAPACITY-4
 
 func begin_oath()->bool:
 	if not can_begin_oath(): return false
@@ -224,7 +312,7 @@ func bank_oath(stage:int)->bool:
 	sigils+=int(stage==3)
 	var reward_rng:=RandomNumberGenerator.new()
 	reward_rng.seed=run_seed+expedition*93683+oath_attempts*57111
-	var ilvl:=mini(500,depth+int(level/3.0)+stage)
+	var ilvl:=MAPS.item_level(map_tier,stage==2,stage==3)
 	for i in stage:
 		var base:String=["bellchain","oathband"][reward_rng.randi_range(0,1)] if stage==3 and i==0 else ""
 		oath_cache.append(ITEMS.roll(reward_rng,ilvl,2 if stage>=2 else 1,base))
@@ -245,7 +333,7 @@ func claim_pinnacle()->bool:
 	pinnacle_wins+=1
 	var reward_rng:=RandomNumberGenerator.new()
 	reward_rng.seed=run_seed+expedition*39119+pinnacle_attempts*73141
-	var ilvl:=mini(500,maxi(12,depth+int(level/3.0)+4))
+	var ilvl:=MAPS.item_level(MAPS.boss_level(map_unlocked,"bellkeeper"),false,true)
 	oath_cache.append(ITEMS.roll(reward_rng,ilvl,3,"bellcrown"))
 	oath_cache.append(ITEMS.roll(reward_rng,ilvl,3,["bellchain","oathband"][reward_rng.randi_range(0,1)]))
 	dust+=20
@@ -354,11 +442,11 @@ func refund_talent(id:String)->bool:
 	return true
 
 func to_dict() -> Dictionary:
-	return {"version":6,"oath_seals":oath_seals,"oath_attempted":oath_attempted,"oath_claimed":oath_claimed,"oath_attempts":oath_attempts,"oath_wins":oath_wins,"pinnacle_attempts":pinnacle_attempts,"pinnacle_wins":pinnacle_wins,"pinnacle_claim_attempt":pinnacle_claim_attempt,"oath_cache":oath_cache,"auto_salvage":auto_salvage,"route":route,"expedition":expedition,"locked_items":locked_items,"level":level,"xp":xp,"points":points,"depth":depth,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
+	return {"version":7,"map_tier":map_tier,"map_unlocked":map_unlocked,"map_stock":map_stock,"completed_tiers":completed_tiers,"map_rewarded":map_rewarded,"hunt_marks":hunt_marks,"hunt_claimed":hunt_claimed,"hunt_kills":hunt_kills,"hart_attempts":hart_attempts,"hart_wins":hart_wins,"hart_claim_attempt":hart_claim_attempt,"oath_seals":oath_seals,"oath_attempted":oath_attempted,"oath_claimed":oath_claimed,"oath_attempts":oath_attempts,"oath_wins":oath_wins,"pinnacle_attempts":pinnacle_attempts,"pinnacle_wins":pinnacle_wins,"pinnacle_claim_attempt":pinnacle_claim_attempt,"oath_cache":oath_cache,"auto_salvage":auto_salvage,"route":route,"expedition":expedition,"locked_items":locked_items,"level":level,"xp":xp,"points":points,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
 
 func restore(data: Dictionary) -> bool:
 	var version:=int(data.get("version",0))
-	if version not in [1,2,3,4,5,6]:
+	if version not in [1,2,3,4,5,6,7]:
 		return false
 	if not (data.get("inventory") is Array and data.get("equipment") is Dictionary and data.get("allocated") is Array):
 		return false
@@ -381,7 +469,22 @@ func restore(data: Dictionary) -> bool:
 		next_equipped[slot]=migrated
 	level = clampi(int(data.get("level", 1)), 1, 100)
 	xp = clampi(int(data.get("xp", 0)), 0, xp_needed()-1)
-	depth = clampi(int(data.get("depth", 1)), 1, 500)
+	map_tier=clampi(int(data.get("map_tier",data.get("depth",1))),1,MAPS.MAX_TIER)
+	map_unlocked=clampi(int(data.get("map_unlocked",map_tier)),map_tier,MAPS.MAX_TIER)
+	map_stock=MAPS.stock()
+	completed_tiers=[]
+	maps_migrated=version<7
+	if version<7:
+		for tier in range(1,map_unlocked): completed_tiers.append(tier)
+		for tier in range(2,map_unlocked+1): grant_chart(tier,2)
+	else:
+		var stock:Variant=data.get("map_stock")
+		if stock is Array and stock.size()==MAPS.MAX_TIER:
+			for i in range(1,MAPS.MAX_TIER): map_stock[i]=clampi(int(stock[i]),0,9999)
+		var completed:Variant=data.get("completed_tiers")
+		if completed is Array:
+			for tier in completed:
+				if (tier is int or tier is float) and int(tier)>=1 and int(tier)<=map_unlocked and int(tier) not in completed_tiers: completed_tiers.append(int(tier))
 	dust = clampi(int(data.get("dust", 0)), 0, 1000000)
 	shards=clampi(int(data.get("shards",0)),0,1000000)
 	sigils=clampi(int(data.get("sigils",0)),0,1000000)
@@ -390,6 +493,13 @@ func restore(data: Dictionary) -> bool:
 	equipment = next_equipped
 	expedition=clampi(int(data.get("expedition",0)),0,1000000000) if version>=4 else 0
 	route=clampi(int(data.get("route",0)),0,2) if version>=4 else 0
+	map_rewarded=clampi(int(data.get("map_rewarded",-1)),-1,expedition) if version>=7 else expedition
+	hunt_marks=clampi(int(data.get("hunt_marks",0)),0,1000000) if version>=7 else 0
+	hunt_claimed=clampi(int(data.get("hunt_claimed",-1)),-1,expedition) if version>=7 else -1
+	hunt_kills=clampi(int(data.get("hunt_kills",0)),0,1000000000) if version>=7 else 0
+	hart_attempts=clampi(int(data.get("hart_attempts",0)),0,1000000000) if version>=7 else 0
+	hart_wins=clampi(int(data.get("hart_wins",0)),0,hart_attempts) if version>=7 else 0
+	hart_claim_attempt=clampi(int(data.get("hart_claim_attempt",0)),0,hart_attempts) if version>=7 else 0
 	locked_items.clear()
 	if version>=4 and data.get("locked_items") is Array:
 		for id in data.locked_items:

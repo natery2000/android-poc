@@ -28,6 +28,9 @@ const BASES := [
 	{"id":"bellchain","name":"Brazen Bellchain","slot":"charm","stats":{"max_focus":12,"life_regen":0.8},"implicit":{"area_inc":0.18,"cost_reduction":0.08},"league_only":true},
 	{"id":"oathband","name":"Votive Band","slot":"ring","stats":{"ward":9,"power":3},"implicit":{"leech":0.035,"void_res":0.10},"league_only":true},
 	{"id":"bellcrown","name":"Uncrowned Diadem","slot":"head","stats":{"ward":14,"armor":8},"implicit":{"skill_rank_bonus":1,"recovery_inc":0.12},"league_only":true},
+	{"id":"huntspur","name":"Quarry Treads","slot":"feet","stats":{"evasion":14,"move_speed":0.38},"implicit":{"accuracy":16,"crit_chance":0.04},"league_only":true},
+	{"id":"rimeband","name":"Rimeblood Band","slot":"ring","stats":{"frost_flat":4,"max_focus":8},"implicit":{"frost_res":0.12,"ailment_inc":0.15},"league_only":true},
+	{"id":"hartmantle","name":"Hartbound Mantle","slot":"armor","stats":{"armor":11,"ward":16,"evasion":12},"implicit":{"move_speed":0.45,"frost_inc":0.22,"ward_inc":0.12},"league_only":true},
 ]
 const AFFIXES := [
 	{"id":"force","name":"Keen","stat":"power","min":2,"max":5,"side":"prefix","group":"power","level":1,"weight":100,"slots":["*"]},
@@ -74,6 +77,11 @@ const AFFIXES := [
 	{"id":"cheap","name":"Frugal","stat":"cost_reduction","min":0.05,"max":0.12,"side":"suffix","group":"cost","level":3,"weight":75,"slots":["head","charm","ring","offhand"]},
 	{"id":"recover","name":"Restless","stat":"recovery_inc","min":0.04,"max":0.1,"side":"suffix","group":"recovery","level":4,"weight":65,"slots":["feet","weapon","ring"]},
 	{"id":"rank","name":"Studied","stat":"skill_rank_bonus","min":1.0,"max":1.0,"side":"prefix","group":"skill_rank","level":7,"weight":22,"slots":["weapon","offhand","head"]},
+	# Endgame-only T1 modifiers. A chart's guardian level is valuable even
+	# after the standard five grades are unlocked. Existing affixes keep their ranges.
+	{"id":"rending","name":"Rending","stat":"physical_inc","min":0.16,"max":0.30,"side":"prefix","group":"physical_inc","level":16,"weight":18,"slots":["weapon","hands","ring"],"min_grade":5},
+	{"id":"salvo","name":"Forked","stat":"projectile_count","min":1.0,"max":1.0,"side":"suffix","group":"projectile","level":17,"weight":12,"slots":["weapon","offhand"],"min_grade":5},
+	{"id":"illuminated","name":"Illuminated","stat":"skill_rank_bonus","min":2.0,"max":2.0,"side":"prefix","group":"skill_rank","level":18,"weight":10,"slots":["weapon","offhand","head"],"min_grade":5},
 ]
 const LABELS := ["Common","Fine","Rare","Mythic"]
 const COLORS := [Color("#d3d3c6"),Color("#84cde9"),Color("#e9c17b"),Color("#e494d1")]
@@ -115,6 +123,7 @@ static func display_tier(grade:int)->int:
 
 static func bounds(def:Dictionary,tier:int)->Vector2:
 	var scale:=1.0+0.16*(tier-1)
+	if def.has("min_grade") and def.stat in ["projectile_count","skill_rank_bonus"]: return Vector2(float(def.min),float(def.max))
 	if def.stat in ["pierce_count","chain_count","skill_rank_bonus"]: return Vector2(1.0,2.0 if tier==5 else 1.0)
 	return Vector2(float(def.min)*scale,float(def.max)*scale)
 
@@ -147,9 +156,9 @@ static func eligible(item:Dictionary)->Array[Dictionary]:
 	return result
 
 static func _roll_affix(rng:RandomNumberGenerator,def:Dictionary,level:int)->Dictionary:
-	var tier:=_tier(rng,level)
+	var tier:=maxi(int(def.get("min_grade",1)),_tier(rng,level))
 	var range_value:=bounds(def,tier)
-	var value:=float(rng.randi_range(roundi(range_value.x),roundi(range_value.y))) if def.stat in ["pierce_count","chain_count","skill_rank_bonus"] else snappedf(rng.randf_range(range_value.x,range_value.y),0.001)
+	var value:=float(rng.randi_range(roundi(range_value.x),roundi(range_value.y))) if def.stat in ["pierce_count","chain_count","skill_rank_bonus","projectile_count"] else snappedf(rng.randf_range(range_value.x,range_value.y),0.001)
 	return {"id":def.id,"name":def.name,"stat":def.stat,"side":def.side,"group":def.group,"tier":tier,"value":value}
 
 static func _append_affix(item:Dictionary,rng:RandomNumberGenerator)->bool:
@@ -188,8 +197,9 @@ static func rebuild(item:Dictionary)->Dictionary:
 	item.name=base.name if item.affixes.is_empty() else str(item.affixes[0].name)+" "+str(base.name)
 	return item
 
-static func roll(rng:RandomNumberGenerator,depth:int,forced_rarity:=-1,forced_base:="")->Dictionary:
-	var level:=clampi(depth,1,500)
+static func roll(rng:RandomNumberGenerator,item_level:int,forced_rarity:=-1,forced_base:="")->Dictionary:
+	# Accept legacy high-level items, but new drops pass only the map-derived level.
+	var level:=clampi(item_level,1,500)
 	var base:=base_by_id(forced_base)
 	if base.is_empty():
 		var pool:=BASES.filter(func(b): return not b.get("league_only",false))
@@ -225,7 +235,7 @@ static func craft(item:Dictionary,action:String,rng:RandomNumberGenerator)->Dict
 		"refine":
 			for affix in result.affixes:
 				var range_value:=bounds(affix_by_id(affix.id),int(affix.tier))
-				affix.value=float(rng.randi_range(roundi(range_value.x),roundi(range_value.y))) if affix.stat in ["pierce_count","chain_count","skill_rank_bonus"] else snappedf(rng.randf_range(range_value.x,range_value.y),0.001)
+				affix.value=float(rng.randi_range(roundi(range_value.x),roundi(range_value.y))) if affix.stat in ["pierce_count","chain_count","skill_rank_bonus","projectile_count"] else snappedf(rng.randf_range(range_value.x,range_value.y),0.001)
 		"ascend":
 			result.rarity+=1
 			var desired:=_target_count(int(result.rarity),rng)
@@ -281,9 +291,9 @@ static func valid(item:Variant)->bool:
 		var def:=affix_by_id(affix.id)
 		if def.is_empty() or affix.name!=def.name or affix.stat!=def.stat or affix.side!=def.side or affix.group!=def.group: return false
 		if groups.has(def.group) or int(item.level)<int(def.level) or ("*" not in def.slots and item.slot not in def.slots): return false
-		if not _int_in_range(affix.tier,1,max_tier(int(item.level))) or not (affix.value is float or affix.value is int) or not is_finite(float(affix.value)): return false
+		if not _int_in_range(affix.tier,int(def.get("min_grade",1)),max_tier(int(item.level))) or not (affix.value is float or affix.value is int) or not is_finite(float(affix.value)): return false
 		var range_value:=bounds(def,int(affix.tier))
-		if def.stat in ["pierce_count","chain_count","skill_rank_bonus"] and float(affix.value)!=floorf(float(affix.value)): return false
+		if def.stat in ["pierce_count","chain_count","skill_rank_bonus","projectile_count"] and float(affix.value)!=floorf(float(affix.value)): return false
 		if float(affix.value)<range_value.x-0.001 or float(affix.value)>range_value.y+0.001: return false
 		sides[def.side]+=1
 		if sides[def.side]>limit: return false

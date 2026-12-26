@@ -7,6 +7,7 @@ const STATS=preload("res://scripts/models/stats.gd")
 const CONDITIONS=preload("res://scripts/models/conditions.gd")
 const WORLD=preload("res://scripts/world.gd")
 const BOOK=preload("res://scripts/models/skillbook.gd")
+const MAPS=preload("res://scripts/models/maps.gd")
 const DUNGEONS=preload("res://scripts/models/dungeons.gd")
 var checks:=0
 var failures:=0
@@ -69,6 +70,30 @@ func _run()->void:
 	forged=ITEMS.roll(a,1,2,"ash_sabre")
 	forged.affixes[0].tier=5
 	check(not ITEMS.valid(forged),"locked tier rejected")
+
+	# All reroll/add/rarity operations use a base's original item level, not
+	# character level, selected chart, or route. New endgame affixes unlock
+	# exactly at 16/17/18 and remain eligible on legacy high-ilvl gear.
+	for ilvl in range(1,19):
+		var naked:=ITEMS.roll(a,ilvl,2,"ash_sabre")
+		naked.affixes.clear()
+		naked=ITEMS.rebuild(naked)
+		var pool:=ITEMS.eligible(naked)
+		var pool_ids:=pool.map(func(def): return def.id)
+		for key in ["rending","salvo","illuminated"]:
+			check((key in pool_ids)==(ilvl>=ITEMS.affix_by_id(key).level),"endgame affix ilvl eligibility "+key)
+		for action in ["temper","inscribe","ascend"]:
+			var crafted:=ITEMS.craft(naked,action,a)
+			check(ITEMS.valid(crafted) and crafted.level==ilvl and crafted.base_id==naked.base_id and crafted.implicit==naked.implicit,"craft preserves base level "+action)
+		for def in pool:
+			var mod:=ITEMS._roll_affix(a,def,ilvl)
+			var with_mod:=naked.duplicate(true)
+			with_mod.affixes.append(mod)
+			with_mod=ITEMS.rebuild(with_mod)
+			check(ITEMS.valid(with_mod),"eligible craft produces valid mod")
+			if ITEMS.craft_possible(with_mod,"refine"):
+				var refined:=ITEMS.craft(with_mod,"refine",a)
+				check(ITEMS.valid(refined) and refined.level==ilvl and refined.affixes[0].tier==mod.tier and refined.affixes[0].id==mod.id,"Refine preserves source ilvl and tier")
 
 	var c=CHARACTER.new()
 	c.initialize(83)
@@ -143,7 +168,7 @@ func _run()->void:
 	var migrated=CHARACTER.new()
 	check(migrated.restore(old_save),"v1 legacy save migrates")
 	check(migrated.equipment.weapon.id=="old-weapon" and near(migrated.equipment.weapon.stats.power,19.1),"legacy roll preserved")
-	check(migrated.level==8 and migrated.depth==4 and migrated.dust==23 and migrated.allocated.is_empty() and migrated.points==8 and migrated.refunded_tree and migrated.to_dict().version==6,"legacy progression preserved")
+	check(migrated.level==8 and migrated.map_tier==4 and migrated.map_unlocked==4 and migrated.chart_count(4)==2 and migrated.dust==23 and migrated.allocated.is_empty() and migrated.points==8 and migrated.refunded_tree and migrated.to_dict().version==7,"legacy progression preserved")
 	var bad:=c.to_dict().duplicate(true)
 	bad.inventory[0].stats.power=999
 	var old_dust:int=loaded.dust
@@ -164,8 +189,7 @@ func _run()->void:
 		check(item.id==protected_id or item.id in retained_ids,"bulk preserves all other rarities")
 	check(pack.bulk_salvage(-1).count==0 and pack.bulk_salvage(99).count==0,"invalid bulk rarity harmless")
 	check(pack.bulk_salvage(1)=={"count":2,"dust":6,"shards":2,"sigils":0},"fine salvage payout across pages")
-	pack.begin_expedition(2)
-	pack.begin_expedition(1,true)
+	check(pack.begin_map(1,2) and pack.complete_map() and pack.begin_map(2,1),"chart progression fixture")
 	# Compare a forged replacement against the complete character, not merely the item.
 	var candidate:=ITEMS.roll(a,15,3,"sages_lantern")
 	var current_snapshot:Dictionary=pack.to_dict().duplicate(true)
@@ -195,7 +219,7 @@ func _run()->void:
 	check(pack.toggle_auto_salvage(0) and pack.collect(ITEMS.roll(a,2,0))=="","toggle off prevents salvage")
 	var saved_route:Dictionary=pack.to_dict().duplicate(true)
 	var loaded_route=CHARACTER.new()
-	check(loaded_route.restore(saved_route) and loaded_route.route==1 and loaded_route.depth==2 and loaded_route.expedition==2 and loaded_route.is_locked(protected_id),"schema 5 persists route replay and lock")
+	check(loaded_route.restore(saved_route) and loaded_route.route==1 and loaded_route.map_tier==2 and loaded_route.expedition==2 and loaded_route.is_locked(protected_id),"schema 7 persists map route and lock")
 	saved_route.version=4
 	check(loaded_route.restore(saved_route) and loaded_route.auto_salvage.is_empty(),"v4 defaults auto salvage off")
 	saved_route.version=3
@@ -216,14 +240,16 @@ func _run()->void:
 	var distinct:Dictionary={}
 	for seed_value in range(1,65):
 		for route in 3:
-			var depth:=2+seed_value%12
+			var depth:=1+seed_value%16
 			var map:=DUNGEONS.generate(seed_value,depth,seed_value%4,route)
 			check(map==DUNGEONS.generate(seed_value,depth,seed_value%4,route),"seeded dungeon deterministic")
-			check(map.rooms.size()>=7 and map.rooms.size()<=9 and map.edges.size()==map.rooms.size()-1 and map.boss_room!=DUNGEONS.START_ROOM,"branched finite room graph")
+			check(map.rooms.size()>=10 and map.rooms.size()<=16 and map.edges.size()==map.rooms.size()-1 and map.boss_room!=DUNGEONS.START_ROOM,"branched finite room graph")
 			check(map.rooms[-2]==map.boss_room and map.rooms[-1]==map.exit_room and map.edges[-1]==[map.boss_room,map.exit_room],"guardian immediately precedes exit")
 			check(map.edges.filter(func(e): return map.exit_room in e).size()==1 and map.edges.filter(func(e): return map.boss_room in e).size()==2,"exit leaf accessible only through guardian")
 			check(map.oath_room not in [map.boss_room,map.exit_room,DUNGEONS.START_ROOM],"bell in ordinary room")
-			check(map.required==ceili(map.spawn.size()*0.75) and map.spawn.size()<=65,"clear requirement and enemy budget")
+			check(map.hunt_positions.size()==3 and map.hunt_positions[0]!=map.hunt_positions[1] and map.hunt_positions[1]!=map.hunt_positions[2] and map.hunt_positions[0]!=map.hunt_positions[2],"three unique hunt trail sites")
+			for pos in map.hunt_positions: check(pos!=map.oath_pos and map.tiles.has(DUNGEONS.tile_at(pos)),"hunt trail on ordinary floor separate from bell")
+			check(map.required==ceili(map.spawn.size()*0.75) and map.spawn.size()<=100,"clear requirement and enemy budget")
 			distinct[str(map.rooms)+str(map.edges)]=true
 			var start:=DUNGEONS.tile_at(map.start)
 			var gate:=DUNGEONS.tile_at(map.gate)
@@ -349,7 +375,7 @@ func _run()->void:
 	check(not BOOK.eligible("arc","fracture",10) and not BOOK.eligible("storm","lingering",10),"new support compatibility")
 	var oath=CHARACTER.new()
 	oath.initialize(717)
-	oath.depth=2
+	check(oath.begin_map(1,0),"entry before oath")
 	check(oath.begin_oath() and not oath.begin_oath(),"one oath per expedition")
 	check(oath.bank_oath(3) and oath.oath_seals==6 and oath.oath_cache.size()==3 and oath.oath_cache[0].base_id in ["bellchain","oathband"],"maximum vow exclusive cache and seal reward")
 	check(not oath.bank_oath(3),"no double bank")
@@ -362,6 +388,33 @@ func _run()->void:
 	check(restored_oath.claim_cache(3) and restored_oath.inventory[0].base_id=="bellcrown","cache pickup bypasses auto salvage")
 	for i in 50:
 		check(not ITEMS.base_by_id(ITEMS.roll(a,15,3).base_id).get("league_only",false),"exclusive bases not in ordinary drops")
+
+	# Full capped map economy; every tier gets one guaranteed next chart.
+	var charts=CHARACTER.new()
+	charts.initialize(15)
+	check(not charts.can_begin_map(2,0) and not charts.can_begin_map(17,0),"locked and out-of-range charts refused")
+	for tier in range(1,17):
+		check(MAPS.area_level(tier)==tier and MAPS.item_level(tier,true)==tier+1 and MAPS.item_level(tier,false,true)==tier+2,"area/elite/guardian item levels")
+		check(charts.begin_map(tier,2),"tier entry with guaranteed chart")
+		var count:int=charts.chart_count(tier)
+		check(charts.complete_map() and not charts.complete_map(),"completion paid only once")
+		if tier>1: check(charts.chart_count(tier)>count,"completion sustains same tier")
+	check(charts.map_unlocked==16 and charts.completed_tiers.size()==16 and not charts.begin_map(17,0),"fixed sixteen tier endgame cap")
+	var mapped=CHARACTER.new()
+	check(mapped.restore(charts.to_dict()) and mapped.map_stock==charts.map_stock and mapped.completed_tiers==charts.completed_tiers,"map progression save roundtrip")
+	var old6:Dictionary=charts.to_dict().duplicate(true)
+	old6.version=6
+	old6.erase("map_tier");old6.erase("map_unlocked");old6.depth=96
+	check(mapped.restore(old6) and mapped.map_tier==16 and mapped.map_unlocked==16 and mapped.chart_count(16)==2,"infinite old depth migration safely caps at 16")
+	var hunt=CHARACTER.new()
+	hunt.initialize(818)
+	for i in 4:
+		check(hunt.begin_map(1,0) and hunt.claim_hunt() and not hunt.claim_hunt(),"hunt mark awarded once per map")
+	check(hunt.hunt_marks==4 and hunt.hunt_kills==4 and hunt.oath_cache[0].level==2,"quarry reward elite item level")
+	check(hunt.begin_hart() and hunt.hunt_marks==0 and not hunt.begin_hart(),"Hart entry spends marks")
+	check(hunt.claim_hart() and not hunt.claim_hart() and hunt.oath_cache[-2].base_id=="hartmantle" and hunt.oath_cache[-2].level==12,"Hart reward paid once at arena area+2")
+	var persisted_hunt=CHARACTER.new()
+	check(persisted_hunt.restore(hunt.to_dict()) and persisted_hunt.hart_wins==1 and persisted_hunt.oath_cache==hunt.oath_cache,"Hunt persistence")
 
 	# Combat math: deterministic comparable packets/resolution.
 	var stats:=STATS.DEFAULTS.duplicate(true)
@@ -416,10 +469,16 @@ func _run()->void:
 	var scene=load("res://main.tscn").instantiate()
 	root.add_child(scene)
 	await process_frame
-	check(scene.enemies.size()==17,"seeded zone without opening pack")
-	for e in scene.enemies: check(scene._distance(e.position,scene.world.start_pos)>=10.0,"starter court safe spawn radius")
+	check(scene.in_hideout and scene.world.hideout_mode and scene.enemies.is_empty(),"new login enters a peaceful refuge")
+	scene.hud.modal="maps"
+	scene._enter_map(1,0)
+	await process_frame
+	await process_frame
+	check(not scene.in_hideout and scene.state.map_tier==1 and scene.enemies.size()>25,"real hideout portal to large T1 map")
+	for e in scene.enemies: check(scene._distance(e.position,scene.world.start_pos)>=10.0,"map safe spawn radius")
 	var enemy=scene.enemies[0]
 	enemy.position=scene.hero.position+Vector3(0,0,-2)
+	enemy.defenses.evasion=0
 	var hp_before:float=enemy.hp
 	scene._cast("arc")
 	check(enemy.hp<hp_before,"live attack damages")
@@ -441,6 +500,8 @@ func _run()->void:
 		scene.hero.position=scene.drops[0].node.position
 		scene._update_drops(0.1)
 		check(scene.state.inventory.size()>0,"proximity loot")
+		check(scene.state.inventory[-1].level==1 or scene.state.inventory[-1].level==2,"live map loot level ignores character level")
+	scene.hero.position=scene.world.start_pos
 	scene.cooldowns.clear()
 	scene.focus=scene.stats.max_focus
 	var next_enemy=scene.enemies[0]
@@ -462,9 +523,11 @@ func _run()->void:
 	var test_target=scene.enemies[0]
 	test_target.position=scene.hero.position+Vector3(0,0,-3)
 	test_target.hp=1000
+	test_target.defenses.evasion=0
 	var second=scene.enemies[1]
 	second.position=scene.hero.position+Vector3(0,0,-6)
 	second.hp=1000
+	second.defenses.evasion=0
 	for i in range(2,scene.enemies.size()):
 		scene.enemies[i].position=scene.hero.position+Vector3(12,0,float(i)*0.5)
 	scene._cast("lance")
@@ -525,16 +588,24 @@ func _run()->void:
 	var n:int=scene.enemies.size()
 	scene._update_enemies(0.1)
 	check(scene.enemies.size()==n-1,"DoT deaths use encounter progression")
-	var old_depth:int=scene.state.depth
 	for e in scene.enemies.duplicate():
 		e.hp=0.1
 		scene._hit(e,"lance")
-	check(scene.gate_open and scene.enemies.is_empty(),"gate opens")
-	check(scene.state.sigils>=1,"guardian pays crafting currency")
-	scene._advance()
-	check(scene.state.depth==old_depth+1 and not scene.gate_open,"new depth")
-	check(not scene.world.tiles.is_empty() and scene.world.zone_name!="The Broken Court" and scene.enemies.size()>18,"live procedural dungeon generated")
-	check(scene.hero.position.distance_to(scene.world.start_pos)<0.01,"dungeon entry uses generated spawn")
+	check(scene.gate_open and scene.enemies.is_empty(),"map gate opens")
+	check(scene.state.sigils>=1 and scene.state.map_unlocked==2 and scene.state.chart_count(2)>=1,"guardian and completion pay currency and next chart")
+	scene.hero.position=scene.world.gate_pos
+	scene._request_home(false)
+	await process_frame
+	await process_frame
+	check(scene.in_hideout and scene.enemies.is_empty(),"final room portal returns to refuge")
+	scene.hud.modal="maps"
+	scene._enter_map(2,2)
+	check(scene.hud.modal=="loading" and scene.transitioning,"map entry acknowledges loading")
+	await process_frame
+	await process_frame
+	check(not scene.in_hideout and scene.state.map_tier==2 and scene.state.route==2 and scene.state.expedition==2 and not scene.gate_open,"T2 route entered through hideout")
+	check(scene.world.risk.health==DUNGEONS.ROUTES[2].health and scene.world.layout.rooms.size()>=10,"larger procedural map and route modifier")
+	check(scene.hero.position.distance_to(scene.world.start_pos)<0.01,"map entry uses generated spawn")
 	check(scene.world.exit_barrier.collision_layer!=0 and scene.world.exit_barrier.visible,"exit chamber physically sealed")
 	var boss_enemy
 	for e in scene.enemies:
@@ -546,47 +617,58 @@ func _run()->void:
 		boss_enemy.hp=boss_enemy.max_hp*0.4
 		boss_enemy._prepare_attack(scene.hero.position,Vector3.FORWARD)
 		check(boss_enemy.strike_radius!=first_radius and boss_enemy.strike_damage>boss_enemy.attack_damage,"guardian alternate and enraged attacks")
-	# Guardian alone is insufficient, and only the required quota + guardian
-	# opens the gate. Surviving monsters remain in the world.
 	scene._kill(boss_enemy)
-	check(scene.boss_defeated and not scene.gate_open,"boss alone does not open descent")
-	while scene.kills<scene.world.required_kills:
-		scene._kill(scene.enemies[0])
-	check(scene.gate_open and not scene.enemies.is_empty(),"75 percent quota and guardian opens gate without full clear")
+	check(scene.boss_defeated and not scene.gate_open,"guardian alone does not complete map")
+	while scene.kills<scene.world.required_kills: scene._kill(scene.enemies[0])
+	check(scene.gate_open and not scene.enemies.is_empty(),"75 percent quota and guardian open gate")
 	check(scene.world.exit_barrier.collision_layer==0 and not scene.world.exit_barrier.visible,"gate barrier removed with objectives")
-	scene.hero.position=scene.world.gate_pos
-	scene._physics_process(0.016)
-	check(scene.hud.modal=="descent","live gate opens route selection")
-	scene._choose_route(2,true)
-	check(scene.hud.modal=="loading" and scene.transitioning,"route immediately acknowledges loading and blocks duplicate input")
-	await process_frame
-	await process_frame
-	check(scene.state.depth==old_depth+1 and scene.state.route==2 and scene.state.expedition==2 and not scene.gate_open,"replay regenerates with selected risk")
-	check(scene.world.risk.health==DUNGEONS.ROUTES[2].health,"live route modifier applied")
+	check(scene.state.map_unlocked==3 and scene.state.chart_count(3)>=1,"completion unlocks next tier")
 
-	# Run a real three-stage Oath without affecting ordinary floor progress.
+	# Direct mobile bell action, delayed directional spawning, and auto-bank.
 	scene.hero.position=scene.world.layout.oath_pos
 	for e in scene.enemies.duplicate():
 		if scene._distance(e.position,scene.world.layout.oath_pos)<7.0: scene._kill(e)
 	var regular_kills:int=scene.kills
-	scene.hud.modal="oath"
+	var prior_foes:int=scene.enemies.size()
+	scene.hud.modal=""
 	scene._oath_action("start",-1)
-	check(scene.oath_stage==1 and scene.oath_remaining==3,"live bell summons first wave")
+	check(scene.oath_stage==1 and scene.oath_remaining==3 and scene.oath_countdown==3.0 and scene.enemies.size()==prior_foes and scene.hud.modal=="","bell starts visible countdown, no menu or instant ambush")
 	for stage in range(1,4):
+		scene._update_oath(1.5)
+		check(scene.oath_countdown>0 and scene.enemies.size()==prior_foes,"warning precedes every wave")
+		scene._update_oath(1.6)
+		check(scene.oath_countdown==0 and scene.enemies.size()==prior_foes+stage+2,"wave spawns after warning")
 		for e in scene.enemies.duplicate():
-			if e.encounter=="oath": scene._kill(e)
-		check(scene.oath_remaining==0 and scene.kills==regular_kills,"Oath kills never count toward dungeon quota")
-		scene.hud.modal="oath"
+			if e.encounter=="oath":
+				check(scene._distance(e.position,scene.world.layout.oath_pos)>=3.6,"foe spawns at far side, not at bell")
+				scene._kill(e)
+		check(scene.oath_remaining==0 and scene.kills==regular_kills,"Oath kills don't alter map quota")
 		if stage<3: scene._oath_action("escalate",-1)
+	check(scene.oath_banked and scene.state.oath_seals==6 and scene.state.oath_cache.size()==3,"final Vow auto-banks seals and gear without further input")
 	scene._oath_action("bank",-1)
-	check(scene.oath_banked and scene.state.oath_seals==6,"live oath bank awards six seals")
+	check(scene.state.oath_seals==6,"cannot duplicate automatic bank")
+
+	for at in scene.world.layout.hunt_positions:
+		for e in scene.enemies.duplicate():
+			if e.encounter=="normal" and scene._distance(e.position,at)<6.5: scene._kill(e)
+		scene.hero.position=at
+		scene._update_hunt()
+	check(scene.hunt_traces.size()==3 and is_instance_valid(scene.hunt_quarry) and scene._distance(scene.hero.position,scene.hunt_quarry.position)>8,"three signs reveal distant quarry without menu")
+	var quota:int=scene.kills
+	scene._kill(scene.hunt_quarry)
+	check(scene.hunt_done and scene.state.hunt_marks==1 and scene.kills==quota and scene.state.oath_cache.size()==4,"quarry rewards independent of map clear quota")
+
 	var exp:int=scene.state.expedition
-	scene._build_zone()
+	scene.hero.position=scene.world.gate_pos
+	scene._request_home(false)
+	await process_frame
+	await process_frame
+	check(scene.in_hideout,"map return before pinnacle")
 	scene.hud.modal="oath"
 	scene._oath_action("enter",-1)
 	await process_frame
 	await process_frame
-	check(scene.in_arena and scene.world.arena_mode and scene.state.oath_seals==0 and scene.state.expedition==exp,"separate arena preserves expedition and spends seals")
+	check(scene.in_arena and not scene.in_hideout and scene.world.arena_mode and scene.state.oath_seals==0 and scene.state.expedition==exp,"Belfry enters directly from refuge")
 	var pinnacle=scene.arena_boss
 	check(pinnacle!=null and pinnacle.boss_style=="bellkeeper" and pinnacle.max_hp>1000,"pinnacle boss distinct stats")
 	if pinnacle!=null:
@@ -604,19 +686,54 @@ func _run()->void:
 			check(not pinnacle.shielded and scene.arena_shield==0,"attendant deaths unseal boss")
 		check(scene._deal_enemy_damage(pinnacle,999999),"final phase can be defeated")
 		scene._kill(pinnacle)
-		check(scene.arena_done and scene.gate_open and scene.state.pinnacle_wins==1 and scene.state.oath_cache.size()==5,"pinnacle victory cache and return gate")
-	scene.hud.modal="oath"
-	scene._oath_action("return",-1)
+		check(scene.arena_done and scene.gate_open and scene.state.pinnacle_wins==1 and scene.state.oath_cache.size()==6,"pinnacle victory pays cache and return gate")
+	scene.hero.position=scene.world.gate_pos
+	scene._request_home(false)
 	await process_frame
 	await process_frame
-	check(not scene.in_arena and scene.state.expedition==exp and scene.state.depth==old_depth+1,"arena return does not advance dungeon")
+	check(scene.in_hideout and scene.state.expedition==exp and scene.state.map_tier==2,"boss return preserves map progress")
 
+	# Actual second arena mechanics (legal test fixture supplies remaining marks).
+	scene.state.hunt_marks=4
+	scene.hud.modal="oath"
+	scene._oath_action("hart",-1)
+	await process_frame
+	await process_frame
+	check(scene.in_arena and scene.arena_kind=="hart" and scene.state.hunt_marks==0 and scene.arena_level==10,"Winter Court portal consumes marks")
+	var hart=scene.arena_boss
+	check(hart!=null and hart.boss_style=="hart","Hart boss separate encounter")
+	if hart!=null:
+		hart._prepare_attack(Vector3(0,0,-2),Vector3.FORWARD)
+		hart._prepare_attack(Vector3(0,0,-2),Vector3.FORWARD)
+		check(hart.strike_hazard,"Hart second pattern creates lingering frost")
+		hart.alerted=true
+		hart.windup=0.01
+		scene._update_enemies(0.05)
+		check(scene.hazards.size()==1,"actual Hart strike leaves a frost patch")
+		scene.hero.position=Vector3(0,0,-2)
+		scene.ward=0
+		var before_hart:float=scene.hp
+		scene._update_hazards(0.6)
+		check(scene.hp<before_hart,"standing in frost damages player")
+		scene._update_hazards(3.5)
+		check(scene.hazards.is_empty(),"frost expires")
+		check(scene._deal_enemy_damage(hart,999999) and scene.arena_phase==0,"Hart does not inherit Bellkeeper seals")
+		scene._kill(hart)
+		check(scene.state.hart_wins==1 and scene.state.oath_cache.size()==8 and scene.gate_open,"Hart victory pays two mythics")
+	scene.hero.position=scene.world.gate_pos
+	scene._request_home(false)
+	await process_frame
+	await process_frame
+	scene.hud.modal="maps"
+	scene._enter_map(2,0)
+	await process_frame
+	await process_frame
 	scene._apply_player_damage(99999)
 	check(scene.hp==0 and scene.hud.modal=="death","death recovery")
 	scene._restart()
 	await process_frame
 	await process_frame
-	check(scene.hp>0 and scene.hud.modal=="" and scene.state.depth==old_depth+1,"restart preserves progress")
+	check(scene.hp>0 and scene.in_hideout and scene.hud.modal=="" and scene.state.map_unlocked==3,"death returns to refuge and preserves map unlock")
 	scene.queue_free()
 	await process_frame
 	print("GRAVENWAKE TESTS: ",checks-failures,"/",checks," passed")

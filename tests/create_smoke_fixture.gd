@@ -8,7 +8,8 @@ func _initialize()->void:
 	state.level=8
 	state.points=5
 	state.allocated=["origin","steel","edge"]
-	state.depth=2
+	state.map_tier=2
+	state.map_unlocked=2
 	state.route=1
 	state.expedition=1
 	state.shards=4
@@ -22,6 +23,9 @@ func _initialize()->void:
 	# Use a schema-4 fixture to exercise migration on actual Android.
 	var fixture:Dictionary=state.to_dict()
 	fixture.version=4
+	fixture.depth=2
+	fixture.erase("map_tier")
+	fixture.erase("map_unlocked")
 	fixture.erase("auto_salvage")
 	var file:=FileAccess.open("res://build/smoke-save.json",FileAccess.WRITE)
 	if file==null:

@@ -25,4 +25,4 @@ static func describe(slot:int)->Dictionary:
 	if not FileAccess.file_exists(save): return {"status":"empty"}
 	var model=CHARACTER.new()
 	if not model.load_from(save): return {"status":"invalid"}
-	return {"status":"saved","level":model.level,"depth":model.depth,"route":model.route}
+	return {"status":"saved","level":model.level,"map_tier":model.map_tier,"map_unlocked":model.map_unlocked,"route":model.route}

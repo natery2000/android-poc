@@ -71,20 +71,49 @@ func _render() -> void:
 	if not await _capture("res://build/preview-menu.png"):
 		quit(1)
 		return
-	scene.state.depth=2
-	scene.state.expedition=1
-	scene.state.route=1
-	scene._build_zone()
+
+	scene.state.map_unlocked=6
+	scene.state.completed_tiers=[1,2,3,4,5]
+	scene.state.grant_chart(6,2)
+	scene.hud.map_selection=6
+	scene.hud.modal="maps"
+	scene.hud.route_selection=1
+	scene._refresh_hud()
+	if not await _capture("res://build/preview-maps.png"):
+		quit(1)
+		return
+	scene._enter_map(6,1)
+	for i in 3: await process_frame
+	if scene.in_hideout or scene.in_arena:
+		printerr("Preview failed to enter map")
+		quit(1)
+		return
 	if not await _capture("res://build/preview-dungeon.png"):
 		quit(1)
 		return
-	scene.hud.modal="descent"
-	scene.hud.route_selection=1
-	if not await _capture("res://build/preview-descent.png"):
+	# Cleared bell room example; no game save or production test override.
+	scene.hero.position=scene.world.layout.oath_pos
+	for enemy in scene.enemies:
+		if scene._distance(enemy.position,scene.hero.position)<9:
+			enemy.active=false
+			enemy.hide()
+	scene._camera_follow(1.0)
+	scene._refresh_hud()
+	if not await _capture("res://build/preview-bell.png"):
 		quit(1)
 		return
+	scene._oath_action("start",-1)
+	if scene.oath_countdown<=0:
+		printerr("Preview failed to start warning")
+		quit(1)
+		return
+	if not await _capture("res://build/preview-warning.png"):
+		quit(1)
+		return
+	await scene._go_home()
 	scene.hud.modal="oath"
 	scene.state.oath_seals=6
+	scene.state.hunt_marks=4
 	scene._refresh_hud()
 	if not await _capture("res://build/preview-oath.png"):
 		quit(1)
@@ -100,5 +129,18 @@ func _render() -> void:
 	if not await _capture("res://build/preview-belfry.png"):
 		quit(1)
 		return
-	print("Game, item rolls, bulk salvage, stats, skills, talents, dungeon and descent captured")
+	await scene._go_home()
+	scene.hud.modal="oath"
+	scene._oath_action("hart",-1)
+	for i in 3: await process_frame
+	if not scene.in_arena or scene.arena_kind!="hart":
+		printerr("Preview did not enter Winter Court")
+		quit(1)
+		return
+	scene.hero.position=Vector3(0,0.15,1)
+	scene._camera_follow(1.0)
+	if not await _capture("res://build/preview-hart.png"):
+		quit(1)
+		return
+	print("Hideout, chart selection, item rolls, comparison, skills, maps, league encounters and both pinnacle arenas captured")
 	quit(0)

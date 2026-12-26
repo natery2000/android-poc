@@ -4,11 +4,12 @@ extends RefCounted
 const TILE:=2.0
 const SPACING:=7
 const STEP:=[Vector2i(1,0),Vector2i(-1,0),Vector2i(0,1),Vector2i(0,-1)]
-const START_ROOM:=Vector2i(1,2)
+const GRID_SIZE:=4
+const START_ROOM:=Vector2i(1,3)
 const ROUTES:=[
 	{"name":"Charted","desc":"Standard enemy strength; normal rewards.","health":1.0,"damage":1.0,"speed":1.0,"loot":1.0,"xp":1.0,"level":0,"elites":0,"pack":0},
-	{"name":"Forsaken","desc":"+25% enemy life, +15% damage, more elites. +35% loot, +20% XP; +1 item level.","health":1.25,"damage":1.15,"speed":1.0,"loot":1.35,"xp":1.20,"level":1,"elites":2,"pack":1},
-	{"name":"Accursed","desc":"+55% enemy life, +30% damage, +12% speed, dense elite packs. +75% loot, +40% XP; +2 item levels.","health":1.55,"damage":1.30,"speed":1.12,"loot":1.75,"xp":1.40,"level":2,"elites":4,"pack":2},
+	{"name":"Forsaken","desc":"+25% enemy life, +15% damage, more elites. +35% loot, +20% XP.","health":1.25,"damage":1.15,"speed":1.0,"loot":1.35,"xp":1.20,"level":0,"elites":2,"pack":1},
+	{"name":"Accursed","desc":"+55% enemy life, +30% damage, +12% speed, dense elite packs. +75% loot, +40% XP.","health":1.55,"damage":1.30,"speed":1.12,"loot":1.75,"xp":1.40,"level":0,"elites":4,"pack":2},
 ]
 const BIOMES:=[
 	{"id":"ossuary","name":"The Sunken Ossuary","floor":"#4f5351","stone":"#575951","accent":"#7a9e89","enemy":"warden","boss":"ossuary"},
@@ -26,7 +27,7 @@ static func tile_at(pos:Vector3)->Vector2i:
 	return Vector2i(roundi(pos.x/TILE),roundi(pos.z/TILE))
 
 static func center(room:Vector2i)->Vector2i:
-	return (room-Vector2i(1,1))*SPACING
+	return room*SPACING-Vector2i(10,10)
 
 static func route_def(route:int)->Dictionary:
 	return ROUTES[clampi(route,0,2)].duplicate()
@@ -34,24 +35,24 @@ static func route_def(route:int)->Dictionary:
 static func generate(seed_value:int,depth:int,expedition:int,route:int)->Dictionary:
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=seed_for(seed_value,depth,expedition)
-	var biome:Dictionary=BIOMES[posmod(depth-2+expedition,BIOMES.size())]
+	var biome:Dictionary=BIOMES[posmod(depth-1,BIOMES.size())]
 	var risk:=route_def(route)
 	var rooms:Array[Vector2i]=[START_ROOM]
 	var edges:Array=[]
 	# Reserve a true terminal chamber and its guardian before growing the
 	# exploration graph. Both are kept outside the ordinary room frontier.
-	var exit_room:=Vector2i(0 if rng.randi_range(0,1)==0 else 2,0)
-	var boss_room:=Vector2i(1,0) if rng.randi_range(0,1)==0 else exit_room+Vector2i(0,1)
+	var exit_room:=Vector2i(0 if rng.randi_range(0,1)==0 else 3,0)
+	var boss_room:=exit_room+Vector2i(1 if exit_room.x==0 else -1,0) if rng.randi_range(0,1)==0 else exit_room+Vector2i(0,1)
 	for step in [Vector2i(-1,0),Vector2i(1,0),Vector2i(0,-1)]:
 		rooms.append(START_ROOM+step)
 		edges.append([START_ROOM,START_ROOM+step])
-	var target:=clampi(7+floori(float(depth-2)/3.0)+int(route>0),7,9)-2
-	while rooms.size()<target:
+	var target:=clampi(10+floori(float(depth-1)/3.0)+int(route>0),10,16)-2
+	while rooms.size()<target or not rooms.any(func(room): return (room-boss_room).length_squared()==1):
 		var frontier:Array=[]
 		for room in rooms:
 			for step in STEP:
 				var next:Vector2i=room+step
-				if next.x>=0 and next.x<3 and next.y>=0 and next.y<3 and next not in rooms and next!=boss_room and next!=exit_room: frontier.append([room,next])
+				if next.x>=0 and next.x<GRID_SIZE and next.y>=0 and next.y<GRID_SIZE and next not in rooms and next!=boss_room and next!=exit_room: frontier.append([room,next])
 		if frontier.is_empty(): break
 		var edge:Array=frontier[rng.randi_range(0,frontier.size()-1)]
 		rooms.append(edge[1])
@@ -64,9 +65,14 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int)->Diction
 		if (room-boss_room).length_squared()==1 and int(distance[room])>approach_distance:
 			approach=room
 			approach_distance=int(distance[room])
-	# At least one of the guaranteed initial branches borders the boss.
+	# Keep the guardian and exit as a distinct terminal branch.
 	var trial_rooms:Array=rooms.filter(func(room): return room!=START_ROOM)
 	var oath_room:Vector2i=trial_rooms[rng.randi_range(0,trial_rooms.size()-1)]
+	var hunt_rooms:Array=trial_rooms.filter(func(room): return room!=oath_room)
+	var hunt_positions:Array[Vector3]=[]
+	for i in 3:
+		var selected:int=rng.randi_range(0,hunt_rooms.size()-1)
+		hunt_positions.append(world_pos(center(hunt_rooms.pop_at(selected))))
 	rooms.append(boss_room)
 	edges.append([approach,boss_room])
 	rooms.append(exit_room)
@@ -111,7 +117,7 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int)->Diction
 	var oath_pos:=world_pos(center(oath_room))
 	var exit_lock:=world_pos(center(boss_room)).lerp(world_pos(center(exit_room)),0.5)
 	var exit_dir:=exit_room-boss_room
-	return {"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"exit_room":exit_room,"exit_lock":exit_lock,"exit_dir":exit_dir,"oath_room":oath_room,"oath_pos":oath_pos,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
+	return {"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"exit_room":exit_room,"exit_lock":exit_lock,"exit_dir":exit_dir,"oath_room":oath_room,"oath_pos":oath_pos,"hunt_positions":hunt_positions,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
 
 static func line_open(tiles:Dictionary,a:Vector3,b:Vector3)->bool:
 	if tiles.is_empty(): return true
@@ -122,11 +128,11 @@ static func line_open(tiles:Dictionary,a:Vector3,b:Vector3)->bool:
 
 static func navigation(tiles:Dictionary)->AStarGrid2D:
 	var grid:=AStarGrid2D.new()
-	grid.region=Rect2i(-10,-10,21,21)
+	grid.region=Rect2i(-14,-14,29,29)
 	grid.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_NEVER
 	grid.update()
-	for x in range(-10,11):
-		for y in range(-10,11):
+	for x in range(-14,15):
+		for y in range(-14,15):
 			var cell:=Vector2i(x,y)
 			grid.set_point_solid(cell,not tiles.has(cell))
 	return grid

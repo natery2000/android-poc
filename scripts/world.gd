@@ -11,6 +11,9 @@ var gate: Node3D
 var exit_barrier:StaticBody3D
 var oath_marker:Node3D
 var arena_mode:=false
+var hideout_mode:=false
+var hunt_markers:Array[Node3D]=[]
+const MAPS=preload("res://scripts/models/maps.gd")
 var gate_label: Label3D
 var gate_material: StandardMaterial3D
 var spawn_plan: Array[Dictionary] = []
@@ -229,15 +232,22 @@ func unlock_gate(label:String="DESCEND") -> void:
 
 # Dungeon geometry is built from the same cells used by the graph. A single
 # static collider owns merged boundary runs; surfaces are batched by material.
-func build_arena(seed_value:int,attempt:int,depth:int)->void:
+func build_arena(seed_value:int,attempt:int,depth:int,style:="bellkeeper")->void:
 	arena_mode=true
 	var cells:Dictionary={}
 	for x in range(-5,6):
 		for y in range(-5,6): cells[Vector2i(x,y)]=true
 	var arena_risk:Dictionary={"name":"The Oath","health":1.0,"damage":1.0,"speed":1.0,"loot":1.0,"xp":1.0,"level":0,"elites":0,"pack":0}
 	layout={"rooms":[Vector2i(1,1)],"tiles":cells,"start":Vector3(0,0.15,7),"gate":Vector3(0,0.15,9),"boss_room":Vector2i(1,1),"spawn":[{"pos":Vector3(0,0.08,-4),"kind":"guardian","elite":false,"boss_style":"bellkeeper"}],"biome":{"id":"bell","name":"The Hollow Belfry","floor":"#2b2c32","stone":"#414149","accent":"#ceac75"},"risk":arena_risk,"required":1}
+	if style=="hart":
+		layout.biome={"id":"hart","name":"The Winter Court","floor":"#39494b","stone":"#414e50","accent":"#a5d5e4"}
+		layout.risk.name="Pale Hunt"
+		layout.spawn[0].boss_style="hart"
 	_render_dungeon(seed_value,depth,attempt)
 	gate_label.text="RETURN SEALED"
+	if style=="hart":
+		_dress_hart_arena()
+		return
 	# Weathered inlaid dais, ritual floor and two monumental bells. All
 	# dressing is cosmetic and the combat lanes remain fully traversable.
 	GEO.cylinder(self,2.55,0.12,mats.dark,Vector3(0,0.05,-4),12)
@@ -268,9 +278,61 @@ func build_arena(seed_value:int,attempt:int,depth:int)->void:
 		_torch(Vector3(side*7.5,0,6.7))
 	GEO.batch_visuals(self)
 
+func build_hideout(seed_value:int)->void:
+	hideout_mode=true
+	var cells:Dictionary={}
+	for x in range(-6,7):
+		for y in range(-5,6): cells[Vector2i(x,y)]=true
+	layout={"rooms":[Vector2i(1,1)],"tiles":cells,"start":Vector3(0,0.15,4),"gate":Vector3(0,0.15,-1),"boss_room":Vector2i(1,1),"spawn":[],"biome":{"id":"hideout","name":"Hearthstone Refuge","floor":"#5a4e3a","stone":"#5c5748","accent":"#76c4ae"},"risk":DUNGEONS.route_def(0),"required":0}
+	layout.risk.name="Refuge"
+	_render_dungeon(seed_value,1,0)
+	unlock_gate("WAYGATE")
+	# Warm hearth, supply tables and wooden shelters. No combat colliders.
+	var brick:=GEO.material(Color("#744b38"))
+	var linen:=GEO.material(Color("#9d9479"))
+	for side in [-1.0,1.0]:
+		var base:=Vector3(side*7.7,0,-2.9)
+		for dx in [-1.7,1.7]:
+			GEO.box(self,Vector3(0.20,2.8,0.20),mats.wood,base+Vector3(dx,1.4,0))
+		GEO.box(self,Vector3(3.8,0.18,2.3),mats.banner,base+Vector3(0,2.77,0)).rotation.x=0.12
+		GEO.box(self,Vector3(3.0,0.22,1.05),mats.wood,base+Vector3(0,0.88,0.4))
+		for dx in [-1.1,1.1]:
+			GEO.box(self,Vector3(0.20,0.8,0.65),mats.wood,base+Vector3(dx,0.4,0.4))
+		for i in 3: GEO.box(self,Vector3(0.38,0.13,0.58),linen,base+Vector3(-0.75+i*0.65,1.07,0.35))
+		for i in 3: GEO.cylinder(self,0.42,0.79,mats.wood,Vector3(side*(6.7+i*0.98),0.4,5.6),10)
+		_torch(Vector3(side*3.5,0,1.9))
+	var hearth:=Vector3(-2.5,0,-7.8)
+	GEO.box(self,Vector3(3.0,0.35,1.65),mats.dark,hearth+Vector3(0,0.17,0))
+	GEO.box(self,Vector3(3.0,1.8,0.4),brick,hearth+Vector3(0,1.15,-0.6))
+	for i in 5: GEO.box(self,Vector3(0.17,0.18,1.4),mats.wood,hearth+Vector3((i-2)*0.25,0.40,0)).rotation.y=0.12*i
+	_torch(hearth+Vector3(0,0,0.15))
+	GEO.batch_visuals(self)
+
+func _dress_hart_arena()->void:
+	var frost:=GEO.material(Color("#7ab5cc"),0.3,0.24)
+	# Bare trunks and snowy cairns framing an open boss arena.
+	for side in [-1.0,1.0]:
+		for z in [-8.3,-1.4,7.5]:
+			var at:=Vector3(side*8.8,0,z)
+			GEO.cylinder(self,0.38,3.9,mats.wood,at+Vector3(0,1.95,0),7,0.17)
+			for k in 3:
+				var branch:=GEO.cylinder(self,0.13,1.8,mats.wood,at+Vector3(side*(0.37+k*0.13),2.2+k*0.4,0.2*k),5,0.045)
+				branch.rotation.z=-side*(0.65+k*0.14)
+			GEO.cylinder(self,0.65,0.23,frost,at+Vector3(0,0.11,0),8)
+	for side in [-1.0,1.0]:
+		var at:=Vector3(side*5.2,0,-7.0)
+		_pillar(at,2.4)
+		GEO.cylinder(self,0.42,0.56,frost,at+Vector3(0,3.0,0),6,0.0)
+	GEO.batch_visuals(self)
+
+func mark_hunt(index:int)->void:
+	if index>=0 and index<hunt_markers.size(): hunt_markers[index].visible=false
+
 func _build_dungeon(seed_value:int,depth:int,route:int,expedition:int)->void:
 	layout=DUNGEONS.generate(seed_value,depth,expedition,route)
 	_render_dungeon(seed_value,depth,expedition)
+	zone_name=MAPS.title(depth)
+	gate_label.text="RETURN SEALED"
 
 func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 	tiles=layout.tiles
@@ -309,7 +371,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 	# The base slab is physics-only outside the mapped floor so the void is visible.
 	var collision:=StaticBody3D.new()
 	add_child(collision)
-	_collider(collision,Vector3(44,0.5,44),Vector3(0,-0.26,0))
+	_collider(collision,Vector3(64,0.5,64),Vector3(0,-0.26,0))
 	var floor_shape:=BoxMesh.new()
 	floor_shape.size=Vector3(1.98,0.12,1.98)
 	var paving:=MultiMesh.new()
@@ -335,12 +397,12 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 	# Boundaries are merged along each grid line. Walls never overlap entrances.
 	for axis in 2:
 		for side in [-1,1]:
-			for line in range(-9,10):
+			for line in range(-14,15):
 				var start:=-100
-				for along in range(-9,11):
+				for along in range(-14,16):
 					var tile:=Vector2i(along,line) if axis==0 else Vector2i(line,along)
 					var step:=Vector2i(0,side) if axis==0 else Vector2i(side,0)
-					var edge:bool=along<=9 and tiles.has(tile) and not tiles.has(tile+step)
+					var edge:bool=along<=14 and tiles.has(tile) and not tiles.has(tile+step)
 					if edge and start==-100: start=along
 					if not edge and start!=-100:
 						var length:=float(along-start)*DUNGEONS.TILE
@@ -357,7 +419,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 						start=-100
 	# Room-specific silhouettes, all props clear of enemy spawn and corridor paths.
 	for room in layout.rooms:
-		var center:=DUNGEONS.world_pos(DUNGEONS.center(room))
+		var center:=Vector3.ZERO if arena_mode or hideout_mode else DUNGEONS.world_pos(DUNGEONS.center(room))
 		for offset in [Vector3(-3.6,0,-3.6),Vector3(3.6,0,3.6)]:
 			var at:Vector3=center+offset
 			at.y=0
@@ -381,7 +443,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 			GEO.cylinder(self,0.19,0.9,mats.iron,marker+Vector3(0,0.45,0),6)
 			GEO.cylinder(self,0.19,0.34,mats.flame,marker+Vector3(0,1.06,0),5,0.0)
 	_build_gate()
-	if not arena_mode:
+	if not arena_mode and not hideout_mode:
 		# Physically block the final chamber, not just its descend interaction.
 		exit_barrier=StaticBody3D.new()
 		add_child(exit_barrier)
@@ -410,6 +472,26 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 		label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 		label.modulate=Color("#f4cd86")
 		oath_marker.add_child(label)
+		var ice:=GEO.material(Color("#8dbdcf"),0.65)
+		for at in layout.hunt_positions:
+			var sign:=Node3D.new()
+			add_child(sign)
+			sign.position=at
+			hunt_markers.append(sign)
+			GEO.cylinder(sign,0.70,0.11,mats.dark,Vector3(0,0.03,0),10)
+			var shard:=GEO.box(sign,Vector3(0.26,0.26,0.26),ice,Vector3(0,0.65,0))
+			shard.rotation_degrees=Vector3(45,45,45)
+			for i in 3:
+				var angle:=TAU*float(i)/3
+				GEO.cylinder(sign,0.08,0.65,ice,Vector3(cos(angle)*0.45,0.32,sin(angle)*0.45),5,0.02)
+			var tag:=Label3D.new()
+			tag.text="PALE TRAIL"
+			tag.position=Vector3(0,1.55,0)
+			tag.font_size=28
+			tag.pixel_size=0.011
+			tag.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+			tag.modulate=Color("#aee5f1")
+			sign.add_child(tag)
 	GEO.batch_visuals(self)
 
 func _collider(body:StaticBody3D,extent:Vector3,pos:Vector3)->void:
