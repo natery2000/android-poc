@@ -258,7 +258,12 @@ assert ids == [item["id"] for i,item in enumerate(before["inventory"]) if i!=2],
 assert set(after["locked_items"])=={before["inventory"][0]["id"],before["inventory"][1]["id"]}
 assert after["dust"]==before["dust"]+1 and after["shards"]==before["shards"]-1
 assert after["equipment"]==before["equipment"]
-assert after["version"]==8 and after["auto_salvage"]==[0], "Schema migration or auto-salvage persist failed"
+# Keep the device migration assertion synchronized with the actual save writer.
+import re
+from pathlib import Path
+schema=re.search(r'return\s+\{"version":(\d+),',Path("scripts/models/character.gd").read_text())
+assert schema, "Cannot identify the current character save schema"
+assert after["version"]==int(schema.group(1)) and after["auto_salvage"]==[0], "Schema migration or auto-salvage persist failed"
 assert after["map_tier"]==2 and after["map_unlocked"]==2 and after["map_stock"][1]==2 and after["completed_tiers"]==[1]
 assert after["allocated"]==[] and after["points"]==8, "Legacy allocation was not fully refunded"
 old=before["inventory"][3]["affixes"]; new=after["inventory"][2]["affixes"]
