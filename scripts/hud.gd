@@ -737,8 +737,8 @@ func _draw_talents()->void:
 					draw_line(coords[requirement],coords[node.id],GOLD if both else Color("#625b50"),3 if both else 1.5,true)
 		for i in 3:
 			var x:=center+(i-1)*step_x
-			draw_rect(Rect2(x-85,origin_y+23,170,17),BG)
-			_center_text(str(TALENTS.GROUPS[talent_group][i]).to_upper(),Vector2(x,origin_y+36),12,colors[talent_group])
+			draw_rect(Rect2(x-85,origin_y+20,170,14),BG)
+			_center_text(str(TALENTS.GROUPS[talent_group][i]).to_upper(),Vector2(x,origin_y+31),12,colors[talent_group])
 	for node in TALENTS.NODES:
 		if not coords.has(node.id): continue
 		var point:Vector2=coords[node.id]

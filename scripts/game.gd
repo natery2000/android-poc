@@ -167,7 +167,7 @@ func _build_zone() -> void:
 	hud.steer=Vector2.ZERO
 	hud.held.clear()
 	hud.messages.clear()
-	hud.note("Clear the ruins and open the descent." if world.tiles.is_empty() else "Defeat the guardian and clear %d foes." % world.required_kills)
+	if not in_arena: hud.note("Clear the ruins and open the descent." if world.tiles.is_empty() else "Defeat the guardian and clear %d foes." % world.required_kills)
 	hud.note("Depth %d — %s" % [state.depth,world.zone_name])
 	if in_arena:
 		hud.note("Break two seals. Defeat the Bellkeeper.")
@@ -668,7 +668,7 @@ func _deal_enemy_damage(enemy,amount:float)->bool:
 			enemy.damage(maxf(0,float(enemy.hp)-threshold))
 			arena_phase+=1
 			arena_shield=2
-			enemy.shielded=true
+			enemy.set_sealed(true)
 			enemy.conditions.active.clear()
 			enemy.windup=0
 			enemy.recovery=0.5
@@ -693,7 +693,7 @@ func _kill_encounter(enemy)->void:
 		"seal":
 			arena_shield=maxi(0,arena_shield-1)
 			if arena_shield==0 and is_instance_valid(arena_boss):
-				arena_boss.shielded=false
+				arena_boss.set_sealed(false)
 				hud.note("Seal broken — strike the Bellkeeper.")
 		"pinnacle":
 			arena_boss=null

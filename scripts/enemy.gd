@@ -27,6 +27,7 @@ var jiggle := 0.0
 var elite:=false
 var encounter:="normal"
 var shielded:=false
+var seal_visual:MeshInstance3D
 var boss_style:=""
 var attack_cycle:=0
 var strike_radius:=1.8
@@ -163,6 +164,19 @@ func _ready() -> void:
 	ring.ring_segments=5
 	telegraph=GEO.instance(self,ring,GEO.material(Color("#f06b52"),0.80),Vector3(0,0.09,0))
 	telegraph.visible=false
+	if boss_style=="bellkeeper":
+		var seal:=TorusMesh.new()
+		seal.inner_radius=1.5
+		seal.outer_radius=1.78
+		seal.rings=32
+		seal.ring_segments=5
+		seal_visual=GEO.instance(self,seal,GEO.material(Color("#dabe78"),0.8),Vector3(0,0.22,0))
+		seal_visual.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		seal_visual.visible=false
+
+func set_sealed(value:bool)->void:
+	shielded=value
+	if is_instance_valid(seal_visual): seal_visual.visible=value
 
 func _prepare_attack(target:Vector3,dir:Vector3)->void:
 	attack_cycle+=1

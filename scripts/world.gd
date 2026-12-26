@@ -235,13 +235,37 @@ func build_arena(seed_value:int,attempt:int,depth:int)->void:
 	for x in range(-5,6):
 		for y in range(-5,6): cells[Vector2i(x,y)]=true
 	var arena_risk:Dictionary={"name":"The Oath","health":1.0,"damage":1.0,"speed":1.0,"loot":1.0,"xp":1.0,"level":0,"elites":0,"pack":0}
-	layout={"rooms":[Vector2i(1,1)],"tiles":cells,"start":Vector3(0,0.15,7),"gate":Vector3(0,0.15,9),"boss_room":Vector2i(1,1),"spawn":[{"pos":Vector3(0,0.08,-4),"kind":"guardian","elite":false,"boss_style":"bellkeeper"}],"biome":{"id":"bell","name":"The Hollow Belfry","floor":"#493e45","stone":"#55515a","accent":"#ceac75"},"risk":arena_risk,"required":1}
+	layout={"rooms":[Vector2i(1,1)],"tiles":cells,"start":Vector3(0,0.15,7),"gate":Vector3(0,0.15,9),"boss_room":Vector2i(1,1),"spawn":[{"pos":Vector3(0,0.08,-4),"kind":"guardian","elite":false,"boss_style":"bellkeeper"}],"biome":{"id":"bell","name":"The Hollow Belfry","floor":"#2b2c32","stone":"#414149","accent":"#ceac75"},"risk":arena_risk,"required":1}
 	_render_dungeon(seed_value,depth,attempt)
 	gate_label.text="RETURN SEALED"
-	# Emissive bells and raised dais, without obstructing arena movement.
-	GEO.cylinder(self,2.5,0.12,mats.dark,Vector3(0,0.05,-4),12)
-	for x in [-7.5,7.5]:
-		for z in [-7.5,7.5]: _torch(Vector3(x,0,z))
+	# Weathered inlaid dais, ritual floor and two monumental bells. All
+	# dressing is cosmetic and the combat lanes remain fully traversable.
+	GEO.cylinder(self,2.55,0.12,mats.dark,Vector3(0,0.05,-4),12)
+	var brass:=GEO.material(Color("#a38754"),0.06,0.45)
+	for radius in [2.35,3.95]:
+		var annulus:=TorusMesh.new()
+		annulus.inner_radius=radius-0.06
+		annulus.outer_radius=radius
+		annulus.rings=48
+		annulus.ring_segments=4
+		var ring:=GEO.instance(self,annulus,brass,Vector3(0,0.13,-4))
+		ring.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in 12:
+		var angle:=TAU*float(i)/12
+		var line:=GEO.box(self,Vector3(0.075,0.024,0.8),brass,Vector3(sin(angle)*3.4,0.14,-4+cos(angle)*3.4))
+		line.rotation.y=angle
+	for side in [-1.0,1.0]:
+		var at:=Vector3(side*7.4,0,-7.9)
+		_pillar(at+Vector3(-0.94,0,0),2.7)
+		_pillar(at+Vector3(0.94,0,0),2.7)
+		GEO.box(self,Vector3(3.0,0.35,0.55),mats.wood,at+Vector3(0,3.12,0))
+		GEO.cylinder(self,0.10,0.5,mats.iron,at+Vector3(0,2.79,0),6)
+		GEO.cylinder(self,0.67,0.94,brass,at+Vector3(0,2.18,0),12,0.32)
+		GEO.cylinder(self,0.78,0.20,brass,at+Vector3(0,1.66,0),12,0.63)
+		GEO.sphere(self,0.14,mats.iron,at+Vector3(0,1.48,0))
+		GEO.box(self,Vector3(1.8,0.12,1.45),mats.dark,at+Vector3(0,0.06,0))
+		GEO.cloth_panel(self,mats.banner,Vector3(side*8.9,2.0,-3.7),1.05,1.8,0.10)
+		_torch(Vector3(side*7.5,0,6.7))
 	GEO.batch_visuals(self)
 
 func _build_dungeon(seed_value:int,depth:int,route:int,expedition:int)->void:
