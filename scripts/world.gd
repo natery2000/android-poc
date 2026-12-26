@@ -13,6 +13,8 @@ var oath_marker:Node3D
 var arena_mode:=false
 var hideout_mode:=false
 var hunt_markers:Array[Node3D]=[]
+var event_markers:Dictionary={}
+var fault_markers:Array[Node3D]=[]
 const MAPS=preload("res://scripts/models/maps.gd")
 var gate_label: Label3D
 var gate_material: StandardMaterial3D
@@ -239,6 +241,10 @@ func build_arena(seed_value:int,attempt:int,depth:int,style:="bellkeeper")->void
 		for y in range(-5,6): cells[Vector2i(x,y)]=true
 	var arena_risk:Dictionary={"name":"The Oath","health":1.0,"damage":1.0,"speed":1.0,"loot":1.0,"xp":1.0,"level":0,"elites":0,"pack":0}
 	layout={"rooms":[Vector2i(1,1)],"tiles":cells,"start":Vector3(0,0.15,7),"gate":Vector3(0,0.15,9),"boss_room":Vector2i(1,1),"spawn":[{"pos":Vector3(0,0.08,-4),"kind":"guardian","elite":false,"boss_style":"bellkeeper"}],"biome":{"id":"bell","name":"The Hollow Belfry","floor":"#2b2c32","stone":"#414149","accent":"#ceac75"},"risk":arena_risk,"required":1}
+	if style=="threadless":
+		layout.biome={"id":"threadless","name":"The Unwoven Vault","floor":"#50475b","stone":"#45404c","accent":"#c6a1e5"}
+		layout.risk.name="Sepulchral Loom"
+		layout.spawn[0].boss_style="threadless"
 	if style=="hart":
 		layout.biome={"id":"hart","name":"The Winter Court","floor":"#39494b","stone":"#414e50","accent":"#a5d5e4"}
 		layout.risk.name="Pale Hunt"
@@ -247,6 +253,17 @@ func build_arena(seed_value:int,attempt:int,depth:int,style:="bellkeeper")->void
 	gate_label.text="RETURN SEALED"
 	if style=="hart":
 		_dress_hart_arena()
+		return
+	if style=="threadless":
+		# Vault of broken weaving pylons, with actual open combat lanes.
+		for side in [-1.0,1.0]:
+			for z in [-7.7,-1.5,5.9]:
+				var at:=Vector3(side*8.4,0,z)
+				_pillar(at,2.8)
+				GEO.cylinder(self,0.34,0.9,mats.teal,at+Vector3(0,3.3,0),5,0.04)
+				GEO.cloth_panel(self,mats.banner,at+Vector3(0,1.8,0.62),0.9,2.2,0.15)
+		GEO.cylinder(self,3.5,0.08,mats.dark,Vector3(0,0,-4),12)
+		GEO.batch_visuals(self)
 		return
 	# Weathered inlaid dais, ritual floor and two monumental bells. All
 	# dressing is cosmetic and the combat lanes remain fully traversable.
@@ -349,7 +366,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 	var floor:Color=Color(layout.biome.floor)
 	var accent:Color=Color(layout.biome.accent)
 	mats={
-		"earth":GEO.textured(floor,STONE,1),
+		"earth":GEO.textured(floor.darkened(0.33),EARTH if layout.biome.id=="fen" else STONE,1),
 		"stone":GEO.textured(stone,STONE,1),
 		"dark":GEO.textured(stone.darkened(0.35),STONE,1),
 		"edge":GEO.textured(stone.lightened(0.18),STONE,1),
@@ -373,7 +390,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 	add_child(collision)
 	_collider(collision,Vector3(64,0.5,64),Vector3(0,-0.26,0))
 	var floor_shape:=BoxMesh.new()
-	floor_shape.size=Vector3(1.98,0.12,1.98)
+	floor_shape.size=Vector3(2.0,0.12,2.0)
 	var paving:=MultiMesh.new()
 	paving.transform_format=MultiMesh.TRANSFORM_3D
 	paving.use_colors=true
@@ -384,7 +401,9 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 		var pos:=DUNGEONS.world_pos(tile)
 		pos.y=-0.065
 		paving.set_instance_transform(idx,Transform3D(Basis.IDENTITY,pos))
-		var tone:=rng.randf_range(0.72,1.1)
+		var tone:=rng.randf_range(0.78,1.05)
+		for step in DUNGEONS.STEP:
+			if not tiles.has(tile+step): tone*=0.86
 		paving.set_instance_color(idx,Color(tone,tone,tone))
 		idx+=1
 	var surface:=MultiMeshInstance3D.new()
@@ -394,6 +413,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 	surface.material_override=floor_mat
 	surface.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(surface)
+	_dress_floor(rng,floor)
 	# Boundaries are merged along each grid line. Walls never overlap entrances.
 	for axis in 2:
 		for side in [-1,1]:
@@ -409,12 +429,19 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 						var center_line:float=(float(start+along-1)*0.5)*DUNGEONS.TILE
 						var crossing:=float(line)*DUNGEONS.TILE+float(side)*1.17
 						# Low foreground walls retain collision but never obscure the hero.
-						var height:=0.65 if axis==0 and side==1 else (1.10 if axis==1 else 1.44)
+						var height:=0.48 if axis==0 and side==1 else (1.22 if axis==1 else 1.68)
+						if layout.biome.id in ["fen","frost"]: height*=0.70
 						var pos:=Vector3(center_line,height/2,crossing) if axis==0 else Vector3(crossing,height/2,center_line)
 						var size:=Vector3(length+0.24,height,0.50) if axis==0 else Vector3(0.50,height,length+0.24)
 						GEO.box(self,size,mats.stone,pos)
 						var cap:=Vector3(size.x+0.08,0.15,size.z+0.10)
 						GEO.box(self,cap,mats.edge,pos+Vector3(0,height/2+0.05,0))
+						# Long walls no longer look like single unbroken bars.
+						for j in range(1,int(along-start)+1):
+							var at:=pos+(Vector3((j-(along-start)*0.5-0.5)*2.0,0,0) if axis==0 else Vector3(0,0,(j-(along-start)*0.5-0.5)*2.0))
+							var seam_size:=Vector3(0.075,height*0.84,0.55) if axis==0 else Vector3(0.55,height*0.84,0.075)
+							GEO.box(self,seam_size,mats.dark,at)
+							if j%3==1 and height>1: GEO.box(self,Vector3(0.69,height*1.13,0.74),mats.dark,at+Vector3(0,0.08,0))
 						_collider(collision,Vector3(size.x,2.3,size.z),Vector3(pos.x,1.15,pos.z))
 						start=-100
 	# Room-specific silhouettes, all props clear of enemy spawn and corridor paths.
@@ -423,6 +450,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 		for offset in [Vector3(-3.6,0,-3.6),Vector3(3.6,0,3.6)]:
 			var at:Vector3=center+offset
 			at.y=0
+			if not tiles.has(DUNGEONS.tile_at(at)): at=center+offset*0.78; at.y=0
 			match layout.biome.id:
 				"ossuary":
 					GEO.box(self,Vector3(0.86,0.45,1.30),mats.dark,at+Vector3(0,0.22,0))
@@ -431,6 +459,18 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 				"cloister":
 					_pillar(at,rng.randf_range(1.6,2.3))
 					GEO.cloth_panel(self,mats.banner,at+Vector3(0,1.43,0.58),0.76,1.28,0.18)
+				"fen":
+					var reed:=GEO.material(Color("#666947"))
+					for q in 5:
+						var stem:=GEO.cylinder(self,0.045,0.6+rng.randf()*0.6,reed,at+Vector3(rng.randf_range(-0.3,0.3),0.35,rng.randf_range(-0.3,0.3)),4,0.014)
+						stem.rotation.z=rng.randf_range(-0.35,0.35)
+					GEO.cylinder(self,0.65,0.21,mats.dark,at+Vector3(0,0.10,0),6)
+				"sanctuary":
+					_pillar(at,2.4)
+					GEO.cloth_panel(self,mats.banner,at+Vector3(0,1.60,0.61),0.82,1.60,0.21)
+				"frost":
+					GEO.cylinder(self,0.57,0.30,mats.edge,at+Vector3(0,0.15,0),6)
+					for j in 3: GEO.cylinder(self,0.16,0.65+0.25*j,mats.teal,at+Vector3(j*0.18-0.18,0.35+0.12*j,0),5,0.015)
 				"forge":
 					GEO.cylinder(self,0.48,0.24,mats.iron,at+Vector3(0,0.12,0),8)
 					GEO.cylinder(self,0.35,0.59,mats.dark,at+Vector3(0,0.42,0),8)
@@ -455,23 +495,24 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 			var offset:=(float(i)-3.0)*0.82
 			GEO.box(exit_barrier,Vector3(0.17,2.3,0.17),mats.iron,Vector3(offset,1.12,0) if across_x else Vector3(0,1.12,offset))
 		GEO.box(exit_barrier,Vector3(5.9,0.18,0.22) if across_x else Vector3(0.22,0.18,5.9),mats.bronze,Vector3(0,1.15,0))
-		oath_marker=Node3D.new()
-		add_child(oath_marker)
-		oath_marker.position=layout.oath_pos
-		var bronze:=GEO.material(Color("#b19658"),0.25,0.45)
-		var flame:=GEO.material(Color("#ffbd70"),0.9)
-		GEO.cylinder(oath_marker,0.75,0.14,mats.dark,Vector3(0,0.06,0),10)
-		GEO.cylinder(oath_marker,0.36,1.35,bronze,Vector3(0,0.9,0),8,0.12)
-		GEO.cylinder(oath_marker,0.57,0.22,bronze,Vector3(0,0.32,0),12)
-		GEO.sphere(oath_marker,0.18,flame,Vector3(0,1.55,0))
-		var label:=Label3D.new()
-		label.text="OATH BELL"
-		label.position=Vector3(0,2.0,0)
-		label.font_size=30
-		label.pixel_size=0.012
-		label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-		label.modulate=Color("#f4cd86")
-		oath_marker.add_child(label)
+		if layout.has("oath_pos"):
+			oath_marker=Node3D.new()
+			add_child(oath_marker)
+			oath_marker.position=layout.oath_pos
+			var bronze:=GEO.material(Color("#b19658"),0.25,0.45)
+			var flame:=GEO.material(Color("#ffbd70"),0.9)
+			GEO.cylinder(oath_marker,0.75,0.14,mats.dark,Vector3(0,0.06,0),10)
+			GEO.cylinder(oath_marker,0.36,1.35,bronze,Vector3(0,0.9,0),8,0.12)
+			GEO.cylinder(oath_marker,0.57,0.22,bronze,Vector3(0,0.32,0),12)
+			GEO.sphere(oath_marker,0.18,flame,Vector3(0,1.55,0))
+			var label:=Label3D.new()
+			label.text="OATH BELL"
+			label.position=Vector3(0,2.0,0)
+			label.font_size=30
+			label.pixel_size=0.012
+			label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+			label.modulate=Color("#f4cd86")
+			oath_marker.add_child(label)
 		var ice:=GEO.material(Color("#8dbdcf"),0.65)
 		for at in layout.hunt_positions:
 			var sign:=Node3D.new()
@@ -492,7 +533,93 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 			tag.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 			tag.modulate=Color("#aee5f1")
 			sign.add_child(tag)
+		if layout.has("loom_pos"):
+			event_markers["loom"]=_event_marker("SEPULCHRAL LOOM",layout.loom_pos,Color("#c09de3"),true)
+		for at in layout.get("fault_positions",[]):
+			var mark:=_event_marker("GRAVEFAULT",at,Color("#86bc70"),false)
+			fault_markers.append(mark)
+			mark.visible=fault_markers.size()==1
+
 	GEO.batch_visuals(self)
+
+# MultiMesh slate beds use irregular hand-shaped stones, not the
+# two-metre navigation squares. Different terrain families share few batches.
+func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
+	var transforms:Array[Transform3D]=[]
+	var colors:Array[Color]=[]
+	var biome:String=layout.biome.id
+	for tile in tiles:
+		var center:=DUNGEONS.world_pos(tile); center.y=0.012
+		var pattern:=posmod(tile.x*7+tile.y*3,3)
+		if biome=="fen" and rng.randf()<0.68: continue
+		if biome=="frost" and rng.randf()<0.33: continue
+		if biome=="forge" and pattern==0:
+			for k in 3:
+				var p:=center+Vector3((k-1)*0.60,0,0)
+				transforms.append(Transform3D(Basis(Vector3.UP,0.0).scaled(Vector3(0.59,0.55,1.93)),p))
+				colors.append(palette.darkened(rng.randf_range(0.06,0.24)))
+			continue
+		var horizontal:=pattern!=1 or biome=="cloister" or biome=="sanctuary"
+		for k in 2:
+			var offset:=Vector3(0,0,(k-0.5)*0.95) if horizontal else Vector3((k-0.5)*0.95,0,0)
+			var scale:=Vector3(rng.randf_range(1.76,1.96),rng.randf_range(0.55,1.05),rng.randf_range(0.84,0.95)) if horizontal else Vector3(rng.randf_range(0.84,0.95),rng.randf_range(0.55,1.05),rng.randf_range(1.76,1.96))
+			var basis:=Basis(Vector3.UP,rng.randf_range(-0.035,0.035)).scaled(scale)
+			transforms.append(Transform3D(basis,center+offset+Vector3(rng.randf_range(-0.025,0.025),0,rng.randf_range(-0.025,0.025))))
+			colors.append(palette.lightened(rng.randf_range(0.01,0.19)) if biome in ["frost","sanctuary","hideout"] else palette.lightened(rng.randf_range(0.04,0.16)))
+	var mesh:=MultiMesh.new()
+	mesh.transform_format=MultiMesh.TRANSFORM_3D; mesh.use_colors=true
+	mesh.mesh=GEO.flagstone_mesh(); mesh.instance_count=transforms.size()
+	for i in transforms.size():
+		mesh.set_instance_transform(i,transforms[i]); mesh.set_instance_color(i,colors[i])
+	var surface:=MultiMeshInstance3D.new()
+	surface.multimesh=mesh
+	var mat:=GEO.textured(Color.WHITE,STONE,1.2)
+	mat.vertex_color_use_as_albedo=true; mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+	surface.material_override=mat
+	surface.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(surface)
+	# Peripheral rubble, broken slabs and patches, kept cosmetic.
+	var rubble:=GEO.material(palette.darkened(0.20))
+	for tile in tiles:
+		if rng.randf()>0.13: continue
+		var boundary:=false
+		for step in DUNGEONS.STEP:
+			if not tiles.has(tile+step): boundary=true; break
+		if not boundary: continue
+		var p:=DUNGEONS.world_pos(tile)+Vector3(rng.randf_range(-0.65,0.65),-0.08,rng.randf_range(-0.65,0.65))
+		var rock:=GEO.cylinder(self,rng.randf_range(0.13,0.34),rng.randf_range(0.08,0.27),rubble,p,5,0.12)
+		rock.rotation.y=rng.randf_range(0,TAU)
+		rock.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _event_marker(title:String,at:Vector3,color:Color,loom:bool)->Node3D:
+	var node:=Node3D.new(); add_child(node); node.position=at
+	var glow:=GEO.material(color,0.8)
+	var ring:=TorusMesh.new()
+	ring.inner_radius=1.23 if loom else 0.82; ring.outer_radius=1.33 if loom else 0.98; ring.rings=32; ring.ring_segments=5
+	GEO.instance(node,ring,glow,Vector3(0,0.05,0)).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if loom:
+		GEO.cylinder(node,0.95,0.20,mats.dark,Vector3(0,0.08,0),10)
+		for j in 5:
+			var a:=TAU*j/5.0
+			GEO.cylinder(node,0.075,1.45,mats.bronze,Vector3(cos(a)*0.66,0.75,sin(a)*0.66),6,0.04)
+		var gem:=GEO.cylinder(node,0.30,0.75,glow,Vector3(0,1.25,0),5,0.02)
+		gem.rotation.z=0.32
+	else:
+		for j in 5:
+			var crack:=GEO.box(node,Vector3(0.10,0.025,0.65),glow,Vector3(j*0.32-0.64,0.035,sin(j*1.8)*0.32))
+			crack.rotation.y=float(j)*0.61
+	var label:=Label3D.new(); node.add_child(label)
+	label.text=title; label.position=Vector3(0,1.7 if loom else 0.75,0); label.font_size=28; label.pixel_size=0.012
+	label.billboard=BaseMaterial3D.BILLBOARD_ENABLED; label.modulate=color.lightened(0.25)
+	return node
+
+func show_fault(index:int)->void:
+	for i in fault_markers.size(): fault_markers[i].visible=i==index
+
+func finish_event(kind:String)->void:
+	if kind=="loom" and event_markers.has("loom"): event_markers.loom.visible=false
+	if kind=="fault":
+		for node in fault_markers: node.visible=false
 
 func _collider(body:StaticBody3D,extent:Vector3,pos:Vector3)->void:
 	var shape:=BoxShape3D.new()

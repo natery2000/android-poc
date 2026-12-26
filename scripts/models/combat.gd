@@ -13,6 +13,7 @@ const SKILLS := {
 	"cinder":{"name":"Pyre Circle","cost":13.0,"cooldown":1.3,"multiplier":1.35,"range":4.3,"tags":["spell","area"],"mix":{"fire":1.0},"power":0.65,"spell":2.0,"ailment":0.70},
 	"fault":{"name":"Faultline","cost":10.0,"cooldown":1.05,"multiplier":1.35,"range":9.0,"tags":["attack","area","wave"],"mix":{"physical":1.0},"power":1.0,"spell":0.0,"ailment":0.25},
 	"censer":{"name":"Censer’s Vigil","cost":17.0,"cooldown":2.30,"multiplier":0.68,"range":8.5,"tags":["spell","area","field"],"mix":{"fire":0.7,"void":0.3},"power":0.55,"spell":1.8,"ailment":0.30,"flat_effectiveness":0.65},
+	"stormglass":{"name":"Stormglass","cost":9.0,"cooldown":0.78,"multiplier":0.74,"range":16.0,"tags":["spell","projectile","roaming","duration"],"mix":{"storm":1.0},"power":0.35,"spell":1.65,"ailment":0.25,"flat_effectiveness":0.65,"count":3,"velocity":9.0,"duration":2.4},
 	"tonic":{"name":"Restorative","cost":0.0,"cooldown":3.0,"multiplier":0.0,"range":0.0,"tags":["utility"],"mix":{},"power":0.0,"spell":0.0,"ailment":0.0},
 }
 static func cooldown(id:String,stats:Dictionary)->float:
@@ -60,6 +61,7 @@ static func packet(id:String,stats:Dictionary,modifiers:Array=[],rank:=1)->Dicti
 	var global_inc:float=float(stats.get("damage_inc",0))
 	if "attack" in skill.tags: global_inc+=float(stats.get("attack_inc",0))
 	if "spell" in skill.tags: global_inc+=float(stats.get("spell_inc",0))
+	if "projectile" in skill.tags: global_inc+=float(stats.get("projectile_inc",0))
 	var more:=1.0
 	for type in TYPES:
 		raw[type]=base*float(skill.mix.get(type,0.0))
@@ -85,8 +87,11 @@ static func profile(id:String,stats:Dictionary,modifiers:Array=[],rank:=1)->Dict
 	var skill:Dictionary=SKILLS[id]
 	var tags:Array=skill.tags
 	var source:=stats.duplicate(true)
+	if "spell" in tags: source.crit_chance=clampf(float(source.get("crit_chance",0))+float(source.get("spell_crit_chance",0)),0,0.95)
+	var speed_inc:=float(stats.get("projectile_speed_inc",0))
+	var duration_inc:=float(stats.get("duration_inc",0))
 	var effective_rank:=clampi(rank+roundi(float(stats.get("skill_rank_bonus",0))),1,15)
-	var projectiles:=1+roundi(float(stats.get("projectile_count",0))) if "projectile" in tags else 0
+	var projectiles:=int(skill.get("count",1))+roundi(float(stats.get("projectile_count",0))) if "projectile" in tags else 0
 	var pierce:=roundi(float(stats.get("pierce_count",0))) if "projectile" in tags else 0
 	var chain:=1+roundi(float(stats.get("chain_count",0))) if "chain" in tags else (roundi(float(stats.get("chain_count",0))) if "projectile" in tags else 0)
 	var area:float=float(stats.get("area_inc",0)) if "area" in tags else 0.0
@@ -103,6 +108,8 @@ static func profile(id:String,stats:Dictionary,modifiers:Array=[],rank:=1)->Dict
 		if "projectile" in tags:
 			projectiles+=int(mod.get("projectiles",0))
 			pierce+=int(mod.get("pierce",0))
+			speed_inc+=float(mod.get("projectile_speed",0))
+		if "duration" in tags: duration_inc+=float(mod.get("duration",0))
 		if "chain" in tags or "projectile" in tags: chain+=int(mod.get("chain",0))
 		if "chain" in tags:
 			hop_factor+=float(mod.get("hop_factor",0.0))
@@ -115,7 +122,7 @@ static func profile(id:String,stats:Dictionary,modifiers:Array=[],rank:=1)->Dict
 		ailment+=float(mod.get("ailment",0.0))
 		source.crit_chance=clampf(float(source.get("crit_chance",0))+float(mod.get("crit",0.0)),0,0.95)
 	var scale:=sqrt(maxf(0.35,1.0+area))
-	return {"wave_width":wave_width*scale,"field_radius":3.0*scale,"pulses":clampi(pulses,1,5),"pulse_interval":0.65,"id":id,"source":source,"packet":packet(id,stats,modifiers,effective_rank),"cost":maxf(0,float(skill.cost)*cost_factor),"cooldown":maxf(0.1,cooldown(id,stats)*recovery),"range":float(skill.range)*(1.0 if "field" in tags or "wave" in tags else scale),"projectiles":clampi(projectiles,0,7),"pierce":clampi(pierce,0,5),"chain":clampi(chain,0,6),"hop_factor":clampf(hop_factor,0.30,0.85),"first_factor":first_factor,"hop_range":3.8 if id=="storm" else 5.5,"ailment":clampf(ailment,0,1),"rank":effective_rank}
+	return {"velocity":float(skill.get("velocity",17.0))*clampf(1+speed_inc,0.5,3.5),"duration":float(skill.get("duration",0))*clampf(1+duration_inc,0.5,3.0),"roaming":"roaming" in tags,"wave_width":wave_width*scale,"field_radius":3.0*scale,"pulses":clampi(pulses,1,5),"pulse_interval":0.65,"id":id,"source":source,"packet":packet(id,stats,modifiers,effective_rank),"cost":maxf(0,float(skill.cost)*cost_factor),"cooldown":maxf(0.1,cooldown(id,stats)*recovery),"range":float(skill.range)*(1.0 if "field" in tags or "wave" in tags else scale),"projectiles":clampi(projectiles,0,12 if "roaming" in tags else 7),"pierce":clampi(pierce,0,5),"chain":clampi(chain,0,6),"hop_factor":clampf(hop_factor,0.30,0.85),"first_factor":first_factor,"hop_range":3.8 if id=="storm" else 5.5,"ailment":clampf(ailment,0,1),"rank":effective_rank}
 
 static func sum_damage(components:Dictionary)->float:
 	var amount:=0.0

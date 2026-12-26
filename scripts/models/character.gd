@@ -29,9 +29,21 @@ var sigils := 0
 var run_seed := 743127
 var expedition := 0
 var route := 0
-const OATH_COST:=6
+const OATH_COST:=18
+const LOOM_COST:=6
+const EXALT_COST:=2
+var loom_threads:=0
+var loom_claimed:=-1
+var loom_wins:=0
+var threadless_attempts:=0
+var threadless_wins:=0
+var threadless_claim_attempt:=0
+var sigil_pages:=0
+var exalted_skill:=""
+var fault_claimed:=-1
+var fault_wins:=0
 const OATH_SEALS:=[1,3,6]
-const CACHE_CAPACITY:=24
+const CACHE_CAPACITY:=40
 var oath_seals:=0
 var oath_attempted:=-1
 var oath_claimed:=-1
@@ -74,6 +86,16 @@ func initialize(seed_value := 743127) -> void:
 	expedition = 0
 	route = 0
 	oath_seals=0
+	loom_threads=0
+	loom_claimed=-1
+	loom_wins=0
+	threadless_attempts=0
+	threadless_wins=0
+	threadless_claim_attempt=0
+	sigil_pages=0
+	exalted_skill=""
+	fault_claimed=-1
+	fault_wins=0
 	oath_attempted=-1
 	oath_claimed=-1
 	oath_attempts=0
@@ -124,7 +146,7 @@ func stats(candidate:Dictionary={}) -> Dictionary:
 # Auto-salvage applies ONLY to newly collected ground loot. Existing bag
 # entries (including craft candidates and locked gear) are never swept.
 func toggle_auto_salvage(rarity:int)->bool:
-	if rarity<0 or rarity>=ITEMS.LABELS.size(): return false
+	if rarity<0 or rarity>=4: return false
 	if rarity in auto_salvage: auto_salvage.erase(rarity)
 	else: auto_salvage.append(rarity)
 	return true
@@ -133,7 +155,7 @@ func collect(item:Dictionary)->String:
 	if not ITEMS.valid(item): return ""
 	for existing in inventory+equipment.values():
 		if existing.id==item.id: return ""
-	if int(item.rarity) in auto_salvage and not is_locked(item.id):
+	if int(item.rarity)<4 and int(item.rarity) in auto_salvage and not is_locked(item.id):
 		_credit_salvage(int(item.rarity))
 		return "salvaged"
 	if inventory.size()>=CAPACITY: return ""
@@ -208,7 +230,7 @@ func salvage(index: int) -> bool:
 # Exact rarity only. Equipped and locked items never enter the batch.
 func bulk_summary(rarity:int)->Dictionary:
 	var result:Dictionary={"count":0,"dust":0,"shards":0,"sigils":0}
-	if rarity<0 or rarity>=ITEMS.LABELS.size(): return result
+	if rarity<0 or rarity>=4: return result
 	var value:=salvage_value(rarity)
 	for item in inventory:
 		if int(item.rarity)!=rarity or is_locked(item.id): continue
@@ -219,7 +241,7 @@ func bulk_summary(rarity:int)->Dictionary:
 func bulk_salvage(rarity:int)->Dictionary:
 	var summary:=bulk_summary(rarity)
 	for index in range(inventory.size()-1,-1,-1):
-		if int(inventory[index].rarity)==rarity and not is_locked(inventory[index].id): salvage(index)
+		if rarity<4 and int(inventory[index].rarity)==rarity and not is_locked(inventory[index].id): salvage(index)
 	return summary
 
 func can_begin_map(tier:int,chosen_route:int)->bool:
@@ -285,7 +307,8 @@ func claim_hart()->bool:
 	r.seed=run_seed+hart_attempts*72319+expedition*18331
 	var ilvl:=MAPS.item_level(MAPS.boss_level(map_unlocked,"hart"),false,true)
 	oath_cache.append(ITEMS.roll(r,ilvl,3,"hartmantle"))
-	oath_cache.append(ITEMS.roll(r,ilvl,3,["huntspur","rimeband"][r.randi_range(0,1)]))
+	var unique:=ITEMS.unique_drop(r,ilvl,"hart")
+	oath_cache.append(unique if not unique.is_empty() else ITEMS.roll(r,ilvl,3,["huntspur","rimeband"][r.randi_range(0,1)]))
 	dust+=24
 	shards+=7
 	sigils+=3
@@ -335,10 +358,69 @@ func claim_pinnacle()->bool:
 	reward_rng.seed=run_seed+expedition*39119+pinnacle_attempts*73141
 	var ilvl:=MAPS.item_level(MAPS.boss_level(map_unlocked,"bellkeeper"),false,true)
 	oath_cache.append(ITEMS.roll(reward_rng,ilvl,3,"bellcrown"))
-	oath_cache.append(ITEMS.roll(reward_rng,ilvl,3,["bellchain","oathband"][reward_rng.randi_range(0,1)]))
+	var unique:=ITEMS.unique_drop(reward_rng,ilvl,"bellkeeper")
+	oath_cache.append(unique if not unique.is_empty() else ITEMS.roll(reward_rng,ilvl,3,["bellchain","oathband"][reward_rng.randi_range(0,1)]))
 	dust+=20
 	shards+=6
 	sigils+=3
+	return true
+
+# League economy: map progression and pinnacle currency are independent.
+func claim_loom(overcharged:bool)->bool:
+	if expedition<=0 or loom_claimed==expedition or oath_cache.size()>=CACHE_CAPACITY: return false
+	loom_claimed=expedition
+	loom_wins+=1
+	loom_threads+=2 if overcharged else 1
+	dust+=12 if overcharged else 6
+	shards+=2
+	var r:=RandomNumberGenerator.new()
+	r.seed=run_seed+expedition*173881
+	oath_cache.append(ITEMS.roll(r,MAPS.item_level(map_tier,true),3 if overcharged else 2))
+	return true
+
+func claim_fault()->bool:
+	if expedition<=0 or fault_claimed==expedition or oath_cache.size()>=CACHE_CAPACITY: return false
+	fault_claimed=expedition
+	fault_wins+=1
+	shards+=3; sigils+=1
+	var r:=RandomNumberGenerator.new()
+	r.seed=run_seed+expedition*216217
+	var ilvl:=MAPS.item_level(map_tier,false,true)
+	var unique:=ITEMS.unique_drop(r,ilvl,"global")
+	oath_cache.append(unique if not unique.is_empty() else ITEMS.roll(r,ilvl,3))
+	return true
+
+func can_begin_threadless()->bool:
+	return loom_threads>=LOOM_COST and oath_cache.size()<=CACHE_CAPACITY-2
+
+func begin_threadless()->bool:
+	if not can_begin_threadless(): return false
+	loom_threads-=LOOM_COST; threadless_attempts+=1
+	return true
+
+func claim_threadless()->bool:
+	if threadless_attempts<=0 or threadless_claim_attempt==threadless_attempts or oath_cache.size()>CACHE_CAPACITY-2: return false
+	threadless_claim_attempt=threadless_attempts
+	threadless_wins+=1; sigil_pages+=1
+	dust+=30; shards+=8; sigils+=4
+	var r:=RandomNumberGenerator.new()
+	r.seed=run_seed+threadless_attempts*227093
+	var ilvl:=MAPS.item_level(MAPS.boss_level(map_unlocked,"threadless"),false,true)
+	var unique:=ITEMS.unique_drop(r,ilvl,"threadless")
+	oath_cache.append(ITEMS.roll(r,ilvl,3,"scribe_folio"))
+	oath_cache.append(unique if not unique.is_empty() else ITEMS.roll(r,ilvl,3,"storm_wand"))
+	return true
+
+func socket_count(id:String)->int:
+	return BOOK.socket_count(skill_rank(id),level)+int(exalted_skill==id)
+
+func can_exalt(id:String)->bool:
+	return exalted_skill=="" and sigil_pages>=EXALT_COST and 16 in completed_tiers and skill_rank(id)>=8 and BOOK.learned(id,level)
+
+func exalt(id:String)->bool:
+	if not can_exalt(id): return false
+	sigil_pages-=EXALT_COST
+	exalted_skill=id
 	return true
 
 func claim_cache(index:int)->bool:
@@ -424,7 +506,7 @@ func toggle_support(skill:String,support:String)->bool:
 	var current:Array=skill_links(skill).duplicate()
 	if support in current:
 		current.erase(support)
-	elif current.size()<BOOK.socket_count(skill_rank(skill),level):
+	elif current.size()<socket_count(skill):
 		current.append(support)
 	else: return false
 	links[skill]=current
@@ -442,11 +524,11 @@ func refund_talent(id:String)->bool:
 	return true
 
 func to_dict() -> Dictionary:
-	return {"version":7,"map_tier":map_tier,"map_unlocked":map_unlocked,"map_stock":map_stock,"completed_tiers":completed_tiers,"map_rewarded":map_rewarded,"hunt_marks":hunt_marks,"hunt_claimed":hunt_claimed,"hunt_kills":hunt_kills,"hart_attempts":hart_attempts,"hart_wins":hart_wins,"hart_claim_attempt":hart_claim_attempt,"oath_seals":oath_seals,"oath_attempted":oath_attempted,"oath_claimed":oath_claimed,"oath_attempts":oath_attempts,"oath_wins":oath_wins,"pinnacle_attempts":pinnacle_attempts,"pinnacle_wins":pinnacle_wins,"pinnacle_claim_attempt":pinnacle_claim_attempt,"oath_cache":oath_cache,"auto_salvage":auto_salvage,"route":route,"expedition":expedition,"locked_items":locked_items,"level":level,"xp":xp,"points":points,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
+	return {"version":8,"loom_threads":loom_threads,"loom_claimed":loom_claimed,"loom_wins":loom_wins,"threadless_attempts":threadless_attempts,"threadless_wins":threadless_wins,"threadless_claim_attempt":threadless_claim_attempt,"sigil_pages":sigil_pages,"exalted_skill":exalted_skill,"fault_claimed":fault_claimed,"fault_wins":fault_wins,"map_tier":map_tier,"map_unlocked":map_unlocked,"map_stock":map_stock,"completed_tiers":completed_tiers,"map_rewarded":map_rewarded,"hunt_marks":hunt_marks,"hunt_claimed":hunt_claimed,"hunt_kills":hunt_kills,"hart_attempts":hart_attempts,"hart_wins":hart_wins,"hart_claim_attempt":hart_claim_attempt,"oath_seals":oath_seals,"oath_attempted":oath_attempted,"oath_claimed":oath_claimed,"oath_attempts":oath_attempts,"oath_wins":oath_wins,"pinnacle_attempts":pinnacle_attempts,"pinnacle_wins":pinnacle_wins,"pinnacle_claim_attempt":pinnacle_claim_attempt,"oath_cache":oath_cache,"auto_salvage":auto_salvage,"route":route,"expedition":expedition,"locked_items":locked_items,"level":level,"xp":xp,"points":points,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
 
 func restore(data: Dictionary) -> bool:
 	var version:=int(data.get("version",0))
-	if version not in [1,2,3,4,5,6,7]:
+	if version not in [1,2,3,4,5,6,7,8]:
 		return false
 	if not (data.get("inventory") is Array and data.get("equipment") is Dictionary and data.get("allocated") is Array):
 		return false
@@ -507,7 +589,7 @@ func restore(data: Dictionary) -> bool:
 	auto_salvage.clear()
 	if version>=5 and data.get("auto_salvage") is Array:
 		for rarity in data.auto_salvage:
-			if (rarity is int or rarity is float) and float(rarity)==floorf(float(rarity)) and int(rarity)>=0 and int(rarity)<ITEMS.LABELS.size() and int(rarity) not in auto_salvage: auto_salvage.append(int(rarity))
+			if (rarity is int or rarity is float) and float(rarity)==floorf(float(rarity)) and int(rarity)>=0 and int(rarity)<4 and int(rarity) not in auto_salvage: auto_salvage.append(int(rarity))
 	refunded_tree=false
 	if version<6:
 		var unique:Array=[]
@@ -520,6 +602,18 @@ func restore(data: Dictionary) -> bool:
 		allocated=TALENTS.validate(data.allocated)
 		points=clampi(int(data.get("points",0)),0,maxi(0,level-allocated.size()))
 	oath_seals=clampi(int(data.get("oath_seals",0)),0,1000000) if version>=6 else 0
+	# Old seals purchased an attempt at 6 seals; credit triple value once.
+	if version<8: oath_seals=mini(1000000,oath_seals*3)
+	loom_threads=clampi(int(data.get("loom_threads",0)),0,1000000) if version>=8 else 0
+	loom_claimed=clampi(int(data.get("loom_claimed",-1)),-1,expedition) if version>=8 else -1
+	loom_wins=clampi(int(data.get("loom_wins",0)),0,1000000000) if version>=8 else 0
+	threadless_attempts=clampi(int(data.get("threadless_attempts",0)),0,1000000000) if version>=8 else 0
+	threadless_wins=clampi(int(data.get("threadless_wins",0)),0,threadless_attempts) if version>=8 else 0
+	threadless_claim_attempt=clampi(int(data.get("threadless_claim_attempt",0)),0,threadless_attempts) if version>=8 else 0
+	sigil_pages=clampi(int(data.get("sigil_pages",0)),0,threadless_wins) if version>=8 else 0
+	exalted_skill=str(data.get("exalted_skill","")) if version>=8 and threadless_wins>=EXALT_COST and 16 in completed_tiers and BOOK.learned(str(data.get("exalted_skill","")),level) else ""
+	fault_claimed=clampi(int(data.get("fault_claimed",-1)),-1,expedition) if version>=8 else -1
+	fault_wins=clampi(int(data.get("fault_wins",0)),0,1000000000) if version>=8 else 0
 	oath_attempted=clampi(int(data.get("oath_attempted",-1)),-1,expedition) if version>=6 else -1
 	oath_claimed=clampi(int(data.get("oath_claimed",-1)),-1,oath_attempted) if version>=6 else -1
 	oath_attempts=clampi(int(data.get("oath_attempts",0)),0,1000000000) if version>=6 else 0
@@ -553,7 +647,7 @@ func restore(data: Dictionary) -> bool:
 			if row is Dictionary:
 				var rank:=clampi(int(row.get("rank",1)),1,10)
 				mastery[id]={"rank":rank,"xp":clampi(int(row.get("xp",0)),0,BOOK.rank_needed(rank)-1)}
-			if saved_links is Dictionary: links[id]=BOOK.clean_links(id,saved_links.get(id),level,skill_rank(id))
+			if saved_links is Dictionary: links[id]=BOOK.clean_links(id,saved_links.get(id),level,skill_rank(id),exalted_skill==id)
 	return true
 
 func save_to(path: String) -> bool:

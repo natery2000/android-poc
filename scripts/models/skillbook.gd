@@ -12,6 +12,7 @@ const ACTIVE:=[
 	{"id":"cinder","level":5,"short":"PYRE","desc":"Fire pulse around the caster."},
 	{"id":"fault","level":3,"short":"FAULT","desc":"Piercing ground fissure; up to 8 foes."},
 	{"id":"censer","level":4,"short":"VIGIL","desc":"Targeted field; 3 pulses over 1.3s."},
+	{"id":"stormglass","level":2,"short":"GLASS","desc":"Roaming storm motes ricochet off walls."},
 ]
 const SUPPORTS:=[
 	{"id":"weight","name":"Weight","level":1,"desc":"+25% more, +20% cost","more":0.25,"cost":1.2},
@@ -30,6 +31,8 @@ const SUPPORTS:=[
 	{"id":"grounding","name":"Grounding","level":4,"desc":"+40% first hit, -1 chain","requires":["chain"],"first_factor":1.4,"chain":-1,"cost":1.1},
 	{"id":"fracture","name":"Fracture","level":3,"desc":"+55% fissure width, -10% hit","requires":["wave"],"width":1.55,"more":-0.10},
 	{"id":"lingering","name":"Afterglow","level":4,"desc":"+1 pulse, -8% hit, +15% cost","requires":["field"],"pulses":1,"more":-0.08,"cost":1.15},
+	{"id":"momentum","name":"Momentum","level":2,"desc":"+45% projectile speed; -8% hit","requires":["projectile"],"projectile_speed":0.45,"more":-0.08},
+	{"id":"enduring","name":"Enduring","level":3,"desc":"+45% duration; +15% cost","requires":["duration"],"duration":0.45,"cost":1.15},
 ]
 static func active_def(id:String)->Dictionary:
 	for def in ACTIVE:
@@ -62,10 +65,10 @@ static func descriptors(links:Array)->Array:
 		if not def.is_empty(): result.append(def)
 	return result
 
-static func clean_links(skill:String,links:Variant,level:int,rank:int)->Array:
+static func clean_links(skill:String,links:Variant,level:int,rank:int,exalted:=false)->Array:
 	var result:=[]
 	if not links is Array: return result
-	var cap:=socket_count(rank,level)
+	var cap:=socket_count(rank,level)+int(exalted)
 	for id in links:
 		if result.size()>=cap: break
 		if id is String and id not in result and eligible(skill,id,level): result.append(id)

@@ -1,6 +1,6 @@
 extends RefCounted
 # Stable IDs; coherent lanes, forward-only prerequisite paths.
-const GROUPS := {"iron": ["Guard", "Vitality", "Strike"], "veil": ["Focus", "Spellcraft", "Ward"], "trail": ["Agility", "Precision", "Projectiles"], "elements": ["Fire", "Frost", "Storm"]}
+const GROUPS := {"iron": ["Guard", "Vitality", "Strike"], "veil": ["Focus", "Spellcraft", "Ward"], "trail": ["Agility", "Precision", "Projectiles"], "elements": ["Fire", "Frost", "Storm"], "weave": ["Velocity", "Persistence", "Voltage"]}
 const NODES := [
 	{"id":"origin","name":"Resolve","desc":"+10 health","requires":[],"stats":{"max_health":10},"col":5,"row":0,"group":"core","any":[],"major":false,"lane":"Resolve"},
 	{"id":"plate","name":"Forged Plate","desc":"+9 armor","requires":["origin"],"stats":{"armor":9},"col":0,"row":1,"group":"iron","any":[],"major":false,"lane":"Guard"},
@@ -72,6 +72,19 @@ const NODES := [
 	{"id":"flashover","name":"Flashover","desc":"+18% storm damage","requires":["crossveil"],"stats":{"storm_inc":0.18},"col":11,"row":3,"group":"elements","any":[],"major":false,"lane":"Storm"},
 	{"id":"circuit","name":"Storm Circuit","desc":"+10% storm damage, +10% ailment chance","stats":{"storm_inc":0.1,"ailment_chance":0.1},"col":11,"row":4,"group":"elements","lane":"Storm","requires":["flashover"],"any":[],"major":false},
 	{"id":"lightningrod","name":"Lightning Rod","desc":"+1 chain","requires":["circuit"],"stats":{"chain_count":1},"col":11,"row":5,"group":"elements","any":[],"major":true,"lane":"Storm"},
+	{"id":"swiftmote","name":"Swift Motes","desc":"+20% projectile speed","requires":["origin"],"stats":{"projectile_speed_inc":0.2},"col":12,"row":1,"group":"weave","any":[],"major":false,"lane":"Velocity"},
+	{"id":"windborne","name":"Windborne","desc":"+20% speed, +10% projectile damage","requires":["swiftmote"],"stats":{"projectile_speed_inc":0.2,"projectile_inc":0.1},"col":12,"row":2,"group":"weave","any":[],"major":false,"lane":"Velocity"},
+	{"id":"conductor","name":"Conductor","desc":"+1 pierce, +15% projectile speed","requires":["windborne"],"stats":{"pierce_count":1,"projectile_speed_inc":0.15},"col":12,"row":3,"group":"weave","any":[],"major":false,"lane":"Velocity"},
+	{"id":"gale","name":"Gale Engine","desc":"+35% speed, +15% cast speed","requires":["conductor"],"stats":{"projectile_speed_inc":0.35,"cast_speed":0.15},"col":12,"row":4,"group":"weave","any":[],"major":true,"lane":"Velocity"},
+	{"id":"afterimage","name":"Afterimage","desc":"+20% skill duration","requires":["origin"],"stats":{"duration_inc":0.2},"col":13,"row":1,"group":"weave","any":[],"major":false,"lane":"Persistence"},
+	{"id":"resonance","name":"Resonance","desc":"+20% duration, +1 focus/sec","requires":["afterimage"],"stats":{"duration_inc":0.2,"focus_regen":1.0},"col":13,"row":2,"group":"weave","any":[],"major":false,"lane":"Persistence"},
+	{"id":"accretion","name":"Accretion","desc":"+1 projectile","requires":["resonance"],"stats":{"projectile_count":1},"col":13,"row":3,"group":"weave","any":[],"major":false,"lane":"Persistence"},
+	{"id":"everlight","name":"Everlight","desc":"+40% duration, +1 projectile","requires":["accretion"],"stats":{"duration_inc":0.4,"projectile_count":1},"col":13,"row":4,"group":"weave","any":[],"major":true,"lane":"Persistence"},
+	{"id":"ion","name":"Ion Study","desc":"+12% storm, +4 spell power","requires":["origin"],"stats":{"storm_inc":0.12,"spell_power":4},"col":14,"row":1,"group":"weave","any":[],"major":false,"lane":"Voltage"},
+	{"id":"charged","name":"Charged","desc":"+12% spell critical chance","requires":["ion"],"stats":{"spell_crit_chance":0.12},"col":14,"row":2,"group":"weave","any":[],"major":false,"lane":"Voltage"},
+	{"id":"surge","name":"Surge","desc":"+18% projectile damage, +10% cast speed","requires":["charged"],"stats":{"projectile_inc":0.18,"cast_speed":0.1},"col":14,"row":3,"group":"weave","any":[],"major":false,"lane":"Voltage"},
+	{"id":"overcurrent","name":"Overcurrent","desc":"+20% storm damage, +1 chain","requires":["surge"],"stats":{"storm_inc":0.2,"chain_count":1},"col":14,"row":4,"group":"weave","any":[],"major":false,"lane":"Voltage"},
+	{"id":"thunderheart","name":"Thunderheart","desc":"+25% critical multiplier, +8% penetration","requires":["overcurrent"],"stats":{"crit_multiplier":0.25,"penetration":0.08},"col":14,"row":5,"group":"weave","any":[],"major":true,"lane":"Voltage"},
 ]
 static func find(id:String)->Dictionary:
 	for node in NODES:

@@ -1,5 +1,6 @@
 extends SceneTree
 const ITEMS=preload("res://scripts/models/items.gd")
+const DUNGEONS=preload("res://scripts/models/dungeons.gd")
 func _initialize() -> void:
 	call_deferred("_render")
 
@@ -34,6 +35,11 @@ func _render() -> void:
 		quit(1)
 		return
 	scene.hud.compare_mode=false
+	scene.state.pickup(ITEMS.roll(rng,13,4,"u_stars"))
+	scene.hud.selection=scene.state.inventory.size()-1
+	if not await _capture("res://build/preview-unique.png"):
+		quit(1)
+		return
 	scene.hud.modal="auto"
 	if not await _capture("res://build/preview-auto.png"):
 		quit(1)
@@ -52,7 +58,8 @@ func _render() -> void:
 	scene.hud.modal="skills"
 	scene.hud.skill_slot=1
 	scene.state.level=6
-	scene.state.links["lance"]=["fan","needle"]
+	scene.state.bind_skill(1,"stormglass")
+	scene.state.links["stormglass"]=["fan","momentum"]
 	if not await _capture("res://build/preview-skills.png"):
 		quit(1)
 		return
@@ -63,7 +70,8 @@ func _render() -> void:
 	if not await _capture("res://build/preview-talents.png"):
 		quit(1)
 		return
-	scene.hud.talent_group="veil"
+	scene.hud.talent_group="weave"
+	scene.hud.talent_sel="windborne"
 	if not await _capture("res://build/preview-talent-branch.png"):
 		quit(1)
 		return
@@ -82,6 +90,10 @@ func _render() -> void:
 	if not await _capture("res://build/preview-maps.png"):
 		quit(1)
 		return
+	while true:
+		var flags:=DUNGEONS.league_flags(scene.state.run_seed,6,1)
+		if flags.oath and flags.gravefault: break
+		scene.state.run_seed+=1
 	scene._enter_map(6,1)
 	for i in 3: await process_frame
 	if scene.in_hideout or scene.in_arena:
@@ -107,12 +119,15 @@ func _render() -> void:
 		printerr("Preview failed to start warning")
 		quit(1)
 		return
+	scene.set_physics_process(false)
 	if not await _capture("res://build/preview-warning.png"):
 		quit(1)
 		return
+	scene.set_physics_process(true)
 	await scene._go_home()
 	scene.hud.modal="oath"
-	scene.state.oath_seals=6
+	scene.state.oath_seals=18
+	scene.state.loom_threads=6
 	scene.state.hunt_marks=4
 	scene._refresh_hud()
 	if not await _capture("res://build/preview-oath.png"):
@@ -142,5 +157,31 @@ func _render() -> void:
 	if not await _capture("res://build/preview-hart.png"):
 		quit(1)
 		return
-	print("Hideout, chart selection, item rolls, comparison, skills, maps, league encounters and both pinnacle arenas captured")
+	await scene._go_home()
+	scene.hud.modal="oath"
+	scene._oath_action("threadless",-1)
+	for i in 3: await process_frame
+	if not scene.in_arena or scene.arena_kind!="threadless":
+		quit(1)
+		return
+	scene.hero.position=Vector3(0,0.15,1)
+	scene._camera_follow(1.0)
+	if not await _capture("res://build/preview-threadless.png"):
+		quit(1)
+		return
+	await scene._go_home()
+	scene.hud.modal="maps"
+	scene.state.grant_chart(4,1)
+	scene._enter_map(4,0)
+	for i in 3: await process_frame
+	scene.hero.position=scene.world.layout.loom_pos
+	for enemy in scene.enemies:
+		enemy.active=false
+		enemy.hide()
+	scene._camera_follow(1.0)
+	scene._refresh_hud()
+	if not await _capture("res://build/preview-loom.png"):
+		quit(1)
+		return
+	print("All release UI, terrain and three pinnacle arenas captured")
 	quit(0)

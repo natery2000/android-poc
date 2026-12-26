@@ -249,7 +249,7 @@ assert ids == [item["id"] for i,item in enumerate(before["inventory"]) if i!=2],
 assert set(after["locked_items"])=={before["inventory"][0]["id"],before["inventory"][1]["id"]}
 assert after["dust"]==before["dust"]+1 and after["shards"]==before["shards"]-1
 assert after["equipment"]==before["equipment"]
-assert after["version"]==7 and after["auto_salvage"]==[0], "Schema migration or auto-salvage persist failed"
+assert after["version"]==8 and after["auto_salvage"]==[0], "Schema migration or auto-salvage persist failed"
 assert after["map_tier"]==2 and after["map_unlocked"]==2 and after["map_stock"][1]==2 and after["completed_tiers"]==[1]
 assert after["allocated"]==[] and after["points"]==8, "Legacy allocation was not fully refunded"
 old=before["inventory"][3]["affixes"]; new=after["inventory"][2]["affixes"]
@@ -332,7 +332,8 @@ adb shell am force-stop "$package"
 python3 - <<'PY2'
 import json
 s=json.load(open("build/emulator-smoke/profile-return.json"))
-s["oath_seals"]=6
+s["oath_seals"]=18
+s["loom_threads"]=6
 s["hunt_marks"]=4
 json.dump(s,open("build/emulator-smoke/league-fixture.json","w"))
 PY2
@@ -346,12 +347,16 @@ sleep 4
 tap_ui 995 39
 wait_for_marker GRAVENWAKE_SKILLBOOK 20
 sleep 2
-tap_ui 300 585
+tap_ui 300 553
 wait_for_marker "GRAVENWAKE_BIND fault" 20
 tap_ui 500 147
 sleep 2
-tap_ui 300 629
+tap_ui 300 593
 wait_for_marker "GRAVENWAKE_BIND censer" 20
+tap_ui 755 147
+sleep 2
+tap_ui 300 633
+wait_for_marker "GRAVENWAKE_BIND stormglass" 20
 tap_ui 1140 87
 sleep 2
 tap_ui 850 39
@@ -365,6 +370,9 @@ tap_ui 1183 613
 wait_for_marker "GRAVENWAKE_SKILL fault" 20
 tap_ui 1052 620
 wait_for_marker "GRAVENWAKE_SKILL censer" 20
+adb shell input swipe "$fx" "$fy" "$fx" "$fy" 3000
+wait_for_marker "GRAVENWAKE_SKILL stormglass" 20
+wait_for_marker "GRAVENWAKE_HOLD_REPEAT stormglass" 20
 tap_ui 850 39
 sleep 2
 adb logcat -c
@@ -375,7 +383,7 @@ tap_ui 460 39
 wait_for_marker GRAVENWAKE_OATH_PANEL 20
 sleep 2
 adb exec-out screencap -p > build/emulator-smoke/oath.png
-tap_ui 360 315
+tap_ui 360 392
 wait_for_marker "GRAVENWAKE_PINNACLE 1" 60
 sleep 5
 adb exec-out screencap -p > build/emulator-smoke/belfry.png
@@ -392,14 +400,28 @@ tap_ui 360 545
 wait_for_marker "GRAVENWAKE_HART 1" 60
 sleep 5
 adb exec-out screencap -p > build/emulator-smoke/hart.png
+tap_ui 850 39
+sleep 2
+adb logcat -c
+tap_ui 780 460
+wait_for_marker GRAVENWAKE_HIDEOUT 60
+sleep 3
+tap_ui 460 39
+wait_for_marker GRAVENWAKE_OATH_PANEL 20
+sleep 2
+tap_ui 360 240
+wait_for_marker "GRAVENWAKE_THREADLESS 1" 60
+sleep 5
+adb exec-out screencap -p > build/emulator-smoke/threadless.png
 adb exec-out run-as "$package" cat "$save_path" > build/emulator-smoke/league-result.json
 python3 - <<'PY2'
 import json
 s=json.load(open("build/emulator-smoke/league-result.json"))
 assert s["oath_seals"]==0 and s["pinnacle_attempts"]==1 and s["map_tier"]==2 and s["expedition"]==2
 assert s["map_stock"][1]==1 and s["hunt_marks"]==0 and s["hart_attempts"]==1
-assert s["loadout"][:2]==["fault","censer"]
-print("LEAGUE_OK: map portal, both skills cast, returned to refuge, seals and marks spent, both separate pinnacle arenas entered")
+assert s["loadout"][:3]==["fault","censer","stormglass"]
+assert s["loom_threads"]==0 and s["threadless_attempts"]==1
+print("LEAGUE_OK: map portal, three skills cast, sustained touch repeats, returned to refuge, seals and marks spent, three separate pinnacle arenas entered")
 PY2
 adb logcat -d -v brief > build/emulator-smoke/live-log.txt
 if grep -E 'SCRIPT ERROR:|FATAL EXCEPTION|SceneShaderGLES3: Program linking failed' build/emulator-smoke/live-log.txt; then

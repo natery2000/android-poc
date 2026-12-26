@@ -15,7 +15,16 @@ const BIOMES:=[
 	{"id":"ossuary","name":"The Sunken Ossuary","floor":"#4f5351","stone":"#575951","accent":"#7a9e89","enemy":"warden","boss":"ossuary"},
 	{"id":"cloister","name":"The Hollow Cloister","floor":"#62634d","stone":"#646452","accent":"#a3a681","enemy":"marksman","boss":"cloister"},
 	{"id":"forge","name":"The Ashen Bastion","floor":"#53443e","stone":"#65514b","accent":"#dc9861","enemy":"brute","boss":"forge"},
+	{"id":"fen","name":"The Drowned Fen","floor":"#566452","stone":"#4d5749","accent":"#8eaf75","enemy":"stalker","boss":"ossuary"},
+	{"id":"sanctuary","name":"The Broken Sanctuary","floor":"#6b6255","stone":"#65635b","accent":"#c3b395","enemy":"warden","boss":"cloister"},
+	{"id":"frost","name":"The Frostbitten Ruins","floor":"#607079","stone":"#47585b","accent":"#a1c6d4","enemy":"caster","boss":"forge"},
 ]
+
+# Separate seed stream; unrelated art/layout RNG cannot alter league cadence.
+static func league_flags(seed_value:int,depth:int,expedition:int)->Dictionary:
+	var r:=RandomNumberGenerator.new()
+	r.seed=seed_for(seed_value,depth,expedition)+183179
+	return {"oath":r.randf()<0.35,"hunt":r.randf()<0.45,"gravefault":r.randf()<0.35,"loom":true}
 
 static func seed_for(seed_value:int,depth:int,expedition:int)->int:
 	return seed_value+depth*3907+expedition*8191
@@ -73,21 +82,40 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int)->Diction
 	for i in 3:
 		var selected:int=rng.randi_range(0,hunt_rooms.size()-1)
 		hunt_positions.append(world_pos(center(hunt_rooms.pop_at(selected))))
+	var flags:=league_flags(seed_value,depth,expedition)
+	var loom_room:Vector2i=hunt_rooms[rng.randi_range(0,hunt_rooms.size()-1)]
+	var fault_rooms:Array=trial_rooms.filter(func(room): return room!=oath_room and room!=loom_room)
+	var fault_positions:Array[Vector3]=[]
+	if flags.gravefault:
+		for i in 3:
+			var selected:int=rng.randi_range(0,fault_rooms.size()-1)
+			fault_positions.append(world_pos(center(fault_rooms.pop_at(selected))))
+	if not flags.hunt: hunt_positions.clear()
 	rooms.append(boss_room)
 	edges.append([approach,boss_room])
 	rooms.append(exit_room)
 	edges.append([boss_room,exit_room])
 	var tiles:Dictionary={}
+	var room_shapes:Dictionary={}
 	for room in rooms:
 		var origin:=center(room)
+		var shape:int=0 if room in [START_ROOM,boss_room,exit_room,oath_room,loom_room] or world_pos(origin) in fault_positions else rng.randi_range(0,4)
+		room_shapes[room]=shape
 		for x in range(-2,3):
-			for y in range(-2,3): tiles[origin+Vector2i(x,y)]=true
+			for y in range(-2,3):
+				# All inner nine tiles retain spawn clearance. Edge doors
+				# always have cardinal lanes; irregular corners distinguish rooms.
+				if shape==1 and absi(x)==2 and absi(y)==2: continue
+				if shape==2 and (absi(x)==2 and y!=0 or absi(y)==2 and x!=0): continue
+				if shape==3 and x==-2 and y in [-2,2] or shape==3 and x==2 and y==-2: continue
+				if shape==4 and absi(y)==2 and absi(x)==2 or shape==4 and x==2 and y==1: continue
+				tiles[origin+Vector2i(x,y)]=true
 	for edge in edges:
 		var a:=center(edge[0])
 		var b:=center(edge[1])
 		var direction:=Vector2i(signi(b.x-a.x),signi(b.y-a.y))
 		var across:=Vector2i(-direction.y,direction.x)
-		for i in range(3,SPACING-2):
+		for i in range(2,SPACING-1):
 			for width in range(-1,2): tiles[a+direction*i+across*width]=true
 	var spawn:Array[Dictionary]=[]
 	var elite_candidates:Array[int]=[]
@@ -117,7 +145,9 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int)->Diction
 	var oath_pos:=world_pos(center(oath_room))
 	var exit_lock:=world_pos(center(boss_room)).lerp(world_pos(center(exit_room)),0.5)
 	var exit_dir:=exit_room-boss_room
-	return {"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"exit_room":exit_room,"exit_lock":exit_lock,"exit_dir":exit_dir,"oath_room":oath_room,"oath_pos":oath_pos,"hunt_positions":hunt_positions,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
+	var result:Dictionary={"room_shapes":room_shapes,"league_flags":flags,"loom_pos":world_pos(center(loom_room)),"fault_positions":fault_positions,"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"exit_room":exit_room,"exit_lock":exit_lock,"exit_dir":exit_dir,"oath_room":oath_room,"oath_pos":oath_pos,"hunt_positions":hunt_positions,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
+	if not flags.oath: result.erase("oath_pos")
+	return result
 
 static func line_open(tiles:Dictionary,a:Vector3,b:Vector3)->bool:
 	if tiles.is_empty(): return true

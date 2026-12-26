@@ -2,6 +2,7 @@ extends CharacterBody3D
 const GEO = preload("res://scripts/geometry.gd")
 var visual: Node3D
 var sword: Node3D
+var staff:Node3D
 var legs: Array[Node3D] = []
 var move_input := Vector2.ZERO
 var move_speed := 6.4
@@ -32,7 +33,7 @@ func _ready() -> void:
 	var cloth:=GEO.material(Color("#513b34"))
 	# Long mail coat, angular breastplate, nasal helm and wind-worn cloak.
 	GEO.cylinder(visual,0.26,0.76,shadow,Vector3(0,1.02,0),9,0.39)
-	GEO.cylinder(visual,0.29,0.50,steel,Vector3(0,1.12,-0.015),6,0.38)
+	GEO.profile_mesh(visual,[Vector2(0.27,0),Vector2(0.27,0.08),Vector2(0.38,0.31),Vector2(0.34,0.52),Vector2(0.19,0.59),Vector2(0.0,0.59)],steel,Vector3(0,0.82,0),14,0.72)
 	GEO.box(visual,Vector3(0.12,0.48,0.055),edge,Vector3(0,1.11,-0.32))
 	for side in [-1.0,1.0]:
 		var plate:=GEO.box(visual,Vector3(0.26,0.24,0.46),steel,Vector3(side*0.34,1.29,0))
@@ -51,8 +52,7 @@ func _ready() -> void:
 		legs.append(leg)
 	GEO.box(visual,Vector3(0.57,0.11,0.47),leather,Vector3(0,0.69,0))
 	GEO.box(visual,Vector3(0.14,0.13,0.07),bronze,Vector3(0,0.69,-0.25))
-	GEO.cylinder(visual,0.22,0.34,steel,Vector3(0,1.57,0),8,0.17)
-	GEO.cylinder(visual,0.17,0.17,edge,Vector3(0,1.82,0),8,0.015)
+	GEO.profile_mesh(visual,[Vector2(0.20,0),Vector2(0.235,0.08),Vector2(0.23,0.28),Vector2(0.18,0.38),Vector2(0.06,0.46),Vector2(0,0.48)],steel,Vector3(0,1.40,0),14,0.91)
 	GEO.box(visual,Vector3(0.34,0.055,0.07),shadow,Vector3(0,1.62,-0.215))
 	GEO.box(visual,Vector3(0.055,0.29,0.08),edge,Vector3(0,1.64,-0.239))
 	GEO.cloth_panel(visual,cloth,Vector3(0,0.84,0.24),0.72,1.07,0.29)
@@ -67,9 +67,21 @@ func _ready() -> void:
 	GEO.box(sword,Vector3(0.10,0.09,0.23),leather,Vector3(0,0,0.07))
 	GEO.cylinder(sword,0.08,0.075,bronze,Vector3(0,0,0.21),6).rotation.x=PI/2
 
+	# A visible caster staff for spell bases; the melee version remains distinct.
+	staff=Node3D.new(); visual.add_child(staff); staff.position=Vector3(0.51,0.88,-0.09)
+	GEO.cylinder(staff,0.052,1.90,leather,Vector3(0,0.10,0),9)
+	for h in [-0.52,0.52,0.91]: GEO.cylinder(staff,0.075,0.12,bronze,Vector3(0,h,0),10)
+	GEO.profile_mesh(staff,[Vector2(0.06,0),Vector2(0.14,0.13),Vector2(0.08,0.30),Vector2(0,0.39)],GEO.material(Color("#9ec9d5"),0.7),Vector3(0,1.05,0),10)
+	for h in [0.77,0.89,1.01]:
+		GEO.box(visual,Vector3(0.37,0.035,0.025),bronze,Vector3(0,h,-0.24))
+	staff.hide()
 	GEO.batch_visuals(visual)
+	GEO.batch_visuals(staff)
 	GEO.batch_visuals(sword)
 	for leg in legs: GEO.batch_visuals(leg)
+
+func set_caster_weapon(caster:bool)->void:
+	if is_instance_valid(staff): staff.visible=caster; sword.visible=not caster
 
 func face(dir: Vector3) -> void:
 	if dir.length_squared()>0.001:
@@ -101,6 +113,7 @@ func _physics_process(delta: float) -> void:
 	swing=maxf(0.0,swing-delta)
 	if is_instance_valid(sword):
 		sword.rotation.y=sin(swing/0.29*PI)*2.2
+		if is_instance_valid(staff): staff.rotation.z=sin(swing/0.29*PI)*0.4
 	walk_clock+=delta*10.0
 	for i in legs.size():
 		legs[i].rotation.x=sin(walk_clock+i*PI)*minf(Vector2(velocity.x,velocity.z).length()/move_speed,1.0)*0.37

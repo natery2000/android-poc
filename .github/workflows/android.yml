@@ -63,6 +63,9 @@ jobs:
           test -s build/preview-hart.png
           test -s build/preview-oath.png
           test -s build/preview-belfry.png
+          test -s build/preview-unique.png
+          test -s build/preview-loom.png
+          test -s build/preview-threadless.png
           python3 tests/check_scene_image.py build/preview.png
           python3 tests/check_scene_image.py build/preview-dungeon.png
       - name: Upload preview
@@ -87,6 +90,9 @@ jobs:
             build/preview-hart.png
             build/preview-oath.png
             build/preview-belfry.png
+            build/preview-unique.png
+            build/preview-loom.png
+            build/preview-threadless.png
           if-no-files-found: error
           retention-days: 7
 

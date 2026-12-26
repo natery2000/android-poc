@@ -29,6 +29,22 @@ var camera: Camera3D
 var enemies: Array = []
 var drops: Array[Dictionary] = []
 var projectiles: Array[Dictionary] = []
+const MAX_PROJECTILES:=96
+var combat_clock:=0.0
+var repeated_logged:Dictionary={}
+var loom_active:=false
+var loom_done:=false
+var loom_risk:=false
+var loom_progress:=0.0
+var loom_wave:=0
+var loom_remaining:=0
+var loom_timer:=0.0
+var fault_stage:=0
+var fault_remaining:=0
+var fault_done:=false
+var fault_timer:=0.0
+var cast_counts:Dictionary={}
+
 var fields:Array[Dictionary]=[]
 var oath_stage:=0
 var oath_remaining:=0
@@ -77,8 +93,10 @@ func _ready() -> void:
 		else: state.save_to(path)
 	_build_lighting()
 	camera=Camera3D.new()
-	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-	camera.size=16.0
+	camera.projection=Camera3D.PROJECTION_PERSPECTIVE
+	camera.fov=40.0
+	camera.near=0.3
+	camera.far=90.0
 	camera.current=true
 	add_child(camera)
 	var layer:=CanvasLayer.new()
@@ -99,6 +117,7 @@ func _ready() -> void:
 	hud.menu_requested.connect(_open_menu)
 	hud.profile_requested.connect(_switch_profile)
 	hud.oath_requested.connect(_oath_action)
+	hud.exalt_requested.connect(_exalt_skill)
 	flash_material=GEO.material(Color("#d5bd8c"),0.8)
 	bolt_material=GEO.material(Color("#ef9d53"),1.5)
 	_build_zone()
@@ -109,16 +128,16 @@ func _build_lighting() -> void:
 	var ambient:=WorldEnvironment.new()
 	var environment:=Environment.new()
 	environment.background_mode=Environment.BG_COLOR
-	environment.background_color=Color("#201e1b")
+	environment.background_color=Color("#121617")
 	environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color=Color("#c4b9a7")
-	environment.ambient_light_energy=0.71
+	environment.ambient_light_energy=0.62
 	ambient.environment=environment
 	add_child(ambient)
 	var light:=DirectionalLight3D.new()
 	light.rotation_degrees=Vector3(-58,-32,0)
 	light.light_color=Color("#e9cda5")
-	light.light_energy=0.96
+	light.light_energy=1.10
 	light.shadow_enabled=true
 	light.directional_shadow_max_distance=42
 	add_child(light)
@@ -135,6 +154,11 @@ func _build_zone() -> void:
 	enemies.clear()
 	drops.clear()
 	projectiles.clear()
+	combat_clock=0.0
+	cast_counts.clear()
+	repeated_logged.clear()
+	loom_active=false; loom_done=false; loom_risk=false; loom_progress=0.0; loom_wave=0; loom_remaining=0; loom_timer=0.0
+	fault_stage=0; fault_remaining=0; fault_done=false; fault_timer=0.0
 	fields.clear()
 	hazards.clear()
 	hunt_traces.clear()
@@ -165,7 +189,7 @@ func _build_zone() -> void:
 		world.build_hideout(state.run_seed)
 	elif in_arena:
 		arena_level=MAPS.boss_level(state.map_unlocked,arena_kind)
-		world.build_arena(state.run_seed,state.hart_attempts if arena_kind=="hart" else state.pinnacle_attempts,arena_level,arena_kind)
+		world.build_arena(state.run_seed,state.hart_attempts if arena_kind=="hart" else (state.threadless_attempts if arena_kind=="threadless" else state.pinnacle_attempts),arena_level,arena_kind)
 	else:
 		world.build(state.run_seed,state.map_tier,state.route,state.expedition)
 	hero=HERO.new()
@@ -187,6 +211,7 @@ func _build_zone() -> void:
 	ward_delay=0.0
 	player_conditions.active.clear()
 	hero.move_speed=stats.move_speed
+	_update_weapon_visual()
 	tonics=3
 	hud.modal=""
 	hud.steer=Vector2.ZERO
@@ -196,8 +221,8 @@ func _build_zone() -> void:
 		hud.note("Choose a map or pinnacle encounter at the Waygate.")
 		if OS.is_debug_build(): print("GRAVENWAKE_HIDEOUT")
 	elif in_arena:
-		hud.note("Avoid the lingering frost. Defeat the Hart." if arena_kind=="hart" else "Break two seals. Defeat the Bellkeeper.")
-		if OS.is_debug_build(): print("GRAVENWAKE_HART " if arena_kind=="hart" else "GRAVENWAKE_PINNACLE ",state.hart_attempts if arena_kind=="hart" else state.pinnacle_attempts)
+		hud.note("Avoid the lingering frost. Defeat the Hart." if arena_kind=="hart" else ("Break the tethers and avoid void storms." if arena_kind=="threadless" else "Break two seals. Defeat the Bellkeeper."))
+		if OS.is_debug_build(): print("GRAVENWAKE_THREADLESS " if arena_kind=="threadless" else ("GRAVENWAKE_HART " if arena_kind=="hart" else "GRAVENWAKE_PINNACLE "),state.hart_attempts if arena_kind=="hart" else (state.threadless_attempts if arena_kind=="threadless" else state.pinnacle_attempts))
 	else:
 		hud.note("Defeat the guardian and clear %d foes." % world.required_kills)
 		hud.note("T%d — %s" % [state.map_tier,world.zone_name])
@@ -221,9 +246,12 @@ func _build_zone() -> void:
 	if save_blocked: hud.note("Save unavailable. Use MENU to choose another slot.")
 
 func _camera_follow(weight:float) -> void:
-	var target:Vector3=hero.global_position+Vector3(0,0,-1.6)
-	camera.position=camera.position.lerp(target+Vector3(0,15,17),weight)
-	camera.look_at(Vector3(camera.position.x,camera.position.y-15,camera.position.z-17),Vector3.UP)
+	# Perspective rather than parallel projection: nearby silhouettes have
+	# physical depth, distant corridors recede. No yaw keeps touch axes aligned.
+	var target:Vector3=hero.global_position+Vector3(0,0,-1.8)
+	var offset:=Vector3(0,19.0,15.5)
+	camera.position=camera.position.lerp(target+offset,weight)
+	camera.look_at(camera.position-offset,Vector3.UP)
 
 func _process(delta:float) -> void:
 	if is_instance_valid(hero) and not transitioning:
@@ -251,6 +279,7 @@ func _physics_process(delta:float) -> void:
 	if not movement_logged and _distance(hero.position,world.start_pos)>0.75:
 		movement_logged=true
 		if OS.is_debug_build(): print("GRAVENWAKE_MOVED")
+	combat_clock+=delta
 	for id in cooldowns:
 		cooldowns[id]=maxf(0,float(cooldowns[id])-delta)
 	focus=minf(stats.max_focus,focus+delta*float(stats.focus_regen))
@@ -272,7 +301,13 @@ func _physics_process(delta:float) -> void:
 	if hp<=0: return
 	_update_hazards(delta)
 	_update_drops(delta)
-	if not in_arena: _update_hunt()
+	if not in_arena:
+		_update_hunt()
+		_update_loom(delta)
+		_update_fault(delta)
+	if gate_open and hp>0 and _distance(hero.position,world.gate_pos)<1.65:
+		if OS.is_debug_build(): print("GRAVENWAKE_AUTO_EXIT")
+		_go_home()
 
 func _distance(a:Vector3,b:Vector3) -> float:
 	return Vector2(a.x-b.x,a.z-b.z).length()
@@ -295,11 +330,16 @@ func _cast(action:String)->void:
 	if not COMBAT.SKILLS.has(id) or transitioning or hp<=0 or hud.modal!="" or (in_hideout and id!="dash"): return
 	if id not in ["tonic","dash"] and id not in state.loadout: return
 	var skill:Dictionary=COMBAT.SKILLS[id]
+	if float(cooldowns.get(id,0))>0: return
 	var plan:Dictionary=state.skill_profile(id,stats)
-	if float(cooldowns.get(id,0))>0 or focus<float(plan.cost): return
+	if focus<float(plan.cost): return
 	if id=="tonic" and (tonics<=0 or hp>=stats.max_health-0.1): return
 	focus-=float(plan.cost)
 	cooldowns[id]=plan.cooldown
+	cast_counts[id]=int(cast_counts.get(id,0))+1
+	if hud.is_held(action) and cast_counts[id]>=2 and not repeated_logged.has(id):
+		repeated_logged[id]=true
+		if OS.is_debug_build(): print("GRAVENWAKE_HOLD_REPEAT ",id)
 	var direction:Vector3=hero.aim
 	var target=_nearest(float(plan.range))
 	if target!=null:
@@ -347,7 +387,7 @@ func _cast(action:String)->void:
 			if _distance(hero.position,enemy.position)>float(plan.range) or not world.line_open(hero.position,enemy.position): continue
 			if id=="arc" and direction.dot(_flat_dir(hero.position,enemy.position))<=-0.1: continue
 			_hit_plan(enemy,plan)
-	if OS.is_debug_build() and id in ["rime","storm","barbs","gloam","maul","cinder","fault","censer"]: print("GRAVENWAKE_SKILL ",id)
+	if OS.is_debug_build() and id in ["rime","storm","barbs","gloam","maul","cinder","fault","censer","stormglass"]: print("GRAVENWAKE_SKILL ",id)
 	if not cast_logged:
 		cast_logged=true
 		if OS.is_debug_build(): print("GRAVENWAKE_CAST")
@@ -427,61 +467,86 @@ func _chain_target(origin:Vector3,radius:float,seen:Dictionary):
 
 func _spawn_volley(plan:Dictionary,direction:Vector3)->void:
 	var seen:Dictionary={}
-	var count:int=plan.projectiles
-	var color:Color={"lance":Color("#ef9d53"),"barbs":Color("#b6caaa"),"gloam":Color("#ae80d4")}.get(plan.id,Color("#ef9d53"))
-	var material:=GEO.material(color,0.85)
+	var roaming:bool=plan.roaming
+	var count:int=mini(int(plan.projectiles),MAX_PROJECTILES)
+	var color:Color={"lance":Color("#ef9d53"),"barbs":Color("#b6caaa"),"gloam":Color("#ae80d4"),"stormglass":Color("#8ccbf9")}.get(plan.id,Color("#ef9d53"))
+	var material:=GEO.material(color,1.1 if roaming else 0.85)
 	for i in count:
-		var heading:=direction.rotated(Vector3.UP,(float(i)-float(count-1)*0.5)*0.18).normalized()
+		while projectiles.size()>=MAX_PROJECTILES:
+			projectiles[0].node.queue_free()
+			projectiles.pop_front()
+		var heading:=direction.rotated(Vector3.UP,(float(i)-float(count-1)*0.5)*(0.58 if roaming else 0.18)).normalized()
+		if roaming: heading=heading.rotated(Vector3.UP,rng.randf_range(-0.13,0.13))
 		var node:=Node3D.new()
 		zone.add_child(node)
-		node.position=hero.position+Vector3(0,0.85,0)+heading*0.65
-		GEO.sphere(node,0.16,material,Vector3.ZERO)
-		var tail:=GEO.box(node,Vector3(0.09,0.09,0.8),material,Vector3(0,0,0.38))
+		node.position=hero.position+Vector3(0,0.45 if roaming else 0.85,0)+heading*0.50
+		GEO.sphere(node,0.17 if roaming else 0.16,material,Vector3.ZERO).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var tail:=GEO.box(node,Vector3(0.065,0.065,0.68 if roaming else 0.8),material,Vector3(0,0,0.32))
 		node.rotation.y=atan2(-heading.x,-heading.z)
 		tail.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		projectiles.append({"node":node,"direction":heading,"remaining":float(plan.range)/17.0,"plan":plan,"seen":seen,"pierce":plan.pierce,"chain":plan.chain,"factor":1.0})
+		projectiles.append({"node":node,"direction":heading,"remaining":float(plan.duration) if roaming else float(plan.range)/float(plan.velocity),"plan":plan,"seen":seen,"pierce":int(plan.pierce)+(1 if roaming else 0),"chain":plan.chain,"factor":1.0,"phase":rng.randf_range(0,TAU),"roaming":roaming})
 
 func _update_projectiles(delta:float)->void:
 	for i in range(projectiles.size()-1,-1,-1):
 		var p:Dictionary=projectiles[i]
 		var node:Node3D=p.node
 		var before:=node.position
-		node.position+=p.direction*17.0*delta
+		if p.roaming:
+			# Smooth, seeded wavering and reflect on map edges, rather than
+			# recreating straight shots. Shared per-cast target cooldown.
+			p.phase+=delta*4.0
+			p.direction=Vector3(p.direction).rotated(Vector3.UP,sin(float(p.phase))*delta*1.7).normalized()
+		var motion:Vector3=p.direction*float(p.plan.velocity)*delta
+		var next:=before+motion
+		var blocked:bool=not world.line_open(before,next)
+		if blocked and p.roaming:
+			var x_ok:bool=world.line_open(before,before+Vector3(motion.x,0,0))
+			var z_ok:bool=world.line_open(before,before+Vector3(0,0,motion.z))
+			if not x_ok or (x_ok and z_ok): p.direction.x=-p.direction.x
+			if not z_ok or (x_ok and z_ok): p.direction.z=-p.direction.z
+			next=before+Vector3(p.direction)*float(p.plan.velocity)*delta
+			if not world.line_open(before,next): next=before
+			blocked=false
+		node.position=next
+		node.rotation.y=atan2(-p.direction.x,-p.direction.z)
 		p.remaining=float(p.remaining)-delta
-		var consumed:bool=not world.line_open(before,node.position)
-		if consumed:
-			node.queue_free()
-			projectiles.remove_at(i)
-			continue
-		var first:Variant=null
-		var first_distance:=INF
-		var a:=Vector2(before.x,before.z)
-		var b:=Vector2(node.position.x,node.position.z)
-		for enemy in enemies:
-			if p.seen.has(enemy.get_instance_id()) or not world.line_open(before,enemy.position): continue
-			var point:=Vector2(enemy.position.x,enemy.position.z)
-			var closest:=Geometry2D.get_closest_point_to_segment(point,a,b)
-			var distance:=point.distance_to(a)
-			if point.distance_to(closest)<0.86 and distance<first_distance:
-				first=enemy
-				first_distance=distance
-		if first!=null:
-			var at:Vector3=first.position
-			p.seen[first.get_instance_id()]=true
-			_hit_plan(first,p.plan,float(p.factor))
-			if int(p.pierce)>0:
-				p.pierce-=1
-			elif int(p.chain)>0:
-				var next=_chain_target(at,5.5,p.seen)
-				if next==null: consumed=true
-				else:
-					p.chain-=1
-					p.factor=float(p.factor)*0.88
-					p.direction=_flat_dir(at,next.position)
-					node.position=at+Vector3(0,0.8,0)+p.direction*0.35
-					node.rotation.y=atan2(-p.direction.x,-p.direction.z)
-					p.remaining=maxf(float(p.remaining),0.38)
-			else: consumed=true
+		var consumed:=blocked
+		if not consumed:
+			var first:Variant=null
+			var first_distance:=INF
+			var a:=Vector2(before.x,before.z)
+			var b:=Vector2(node.position.x,node.position.z)
+			for enemy in enemies:
+				if not enemy.active: continue
+				var eid:int=enemy.get_instance_id()
+				if p.roaming:
+					if float(p.seen.get(eid,-1.0))>combat_clock: continue
+				elif p.seen.has(eid): continue
+				var point:=Vector2(enemy.position.x,enemy.position.z)
+				var distance:=point.distance_to(a)
+				# Cheap distance rejection BEFORE line tests.
+				if distance>motion.length()+1.0 or distance>=first_distance: continue
+				if point.distance_to(Geometry2D.get_closest_point_to_segment(point,a,b))<0.86 and world.line_open(before,enemy.position):
+					first=enemy; first_distance=distance
+			if first!=null:
+				var at:Vector3=first.position
+				p.seen[first.get_instance_id()]=combat_clock+0.65 if p.roaming else true
+				_hit_plan(first,p.plan,float(p.factor))
+				if int(p.pierce)>0:
+					p.pierce-=1
+				elif int(p.chain)>0:
+					var target_seen:Dictionary={}
+					for eid in p.seen:
+						if not p.roaming or float(p.seen[eid])>combat_clock: target_seen[eid]=true
+					var target=_chain_target(at,5.5,target_seen)
+					if target==null: consumed=true
+					else:
+						p.chain-=1
+						p.factor=float(p.factor)*0.88
+						p.direction=_flat_dir(at,target.position)
+						node.position=at+Vector3(0,0.45 if p.roaming else 0.8,0)+p.direction*0.35
+						if not p.roaming: p.remaining=maxf(float(p.remaining),0.38)
+				else: consumed=true
 		if consumed or p.remaining<=0 or (world.tiles.is_empty() and (absf(node.position.x)>WORLD.HALF_X or absf(node.position.z)>WORLD.HALF_Z)):
 			node.queue_free()
 			projectiles.remove_at(i)
@@ -509,12 +574,12 @@ func _update_enemies(delta:float) -> void:
 				separation+=_flat_dir(other.position,enemy.position)*(1.2-dist)
 		var strike:Dictionary=enemy.tick(delta,hero.position,separation,world)
 		if strike.is_empty(): continue
-		if strike.get("hazard",false): _spawn_hazard(strike.position,float(strike.radius),float(strike.damage)*0.20)
+		if strike.get("hazard",false): _spawn_hazard(strike.position,float(strike.radius),float(strike.damage)*0.20,str(strike.type))
 		if hero.dash_time<=0 and _distance(hero.position,strike.position)<float(strike.radius) and world.line_open(strike.position,hero.position):
 			_damage_player(float(strike.damage),str(strike.type),enemy.offense,strike.tags)
 			_pulse(strike.position,float(strike.radius),Color("#e47759"))
 
-func _spawn_hazard(at:Vector3,radius:float,damage:float)->void:
+func _spawn_hazard(at:Vector3,radius:float,damage:float,type:="frost")->void:
 	if hazards.size()>=4:
 		hazards[0].node.queue_free()
 		hazards.pop_front()
@@ -523,9 +588,9 @@ func _spawn_hazard(at:Vector3,radius:float,damage:float)->void:
 	ring.outer_radius=radius
 	ring.rings=36
 	ring.ring_segments=5
-	var node:=GEO.instance(zone,ring,GEO.material(Color("#91cff4"),0.65),Vector3(at.x,0.10,at.z))
+	var node:=GEO.instance(zone,ring,GEO.material(Color("#b393dc") if type=="void" else Color("#91cff4"),0.65),Vector3(at.x,0.10,at.z))
 	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	hazards.append({"node":node,"radius":radius,"damage":damage,"life":3.3,"timer":0.55})
+	hazards.append({"node":node,"radius":radius,"damage":damage,"type":type,"life":3.3,"timer":0.55})
 
 func _update_hazards(delta:float)->void:
 	for i in range(hazards.size()-1,-1,-1):
@@ -539,7 +604,7 @@ func _update_hazards(delta:float)->void:
 		if patch.timer<=0:
 			patch.timer+=0.55
 			if _distance(hero.position,patch.node.position)<float(patch.radius):
-				_damage_player(float(patch.damage),"frost",{},["spell"])
+				_damage_player(float(patch.damage),str(patch.type),{},["spell"])
 
 func _damage_player(amount:float,type:="physical",source:Dictionary={},tags:Array=["attack"])->void:
 	var target:=stats.duplicate()
@@ -637,7 +702,8 @@ func _kill(enemy)->void:
 			if boss: rarity=maxi(2,rarity)
 			elif enemy.elite or kills==1: rarity=maxi(1,rarity)
 		var offset:=Vector3(0.4*(i%2),0,0.4*floori(i/2.0))
-		_spawn_drop(ITEMS.roll(rng,item_level,rarity),position+offset)
+		var rolled_unique:=ITEMS.unique_drop(rng,item_level,"global")
+		_spawn_drop(rolled_unique if not rolled_unique.is_empty() else ITEMS.roll(rng,item_level,rarity),position+offset)
 	if enemy.elite and rng.randf()<0.22:
 		var chart_tier:int=state.map_tier if state.map_tier>1 else 2
 		if state.grant_chart(chart_tier): hud.note("Tier %d chart recovered." % chart_tier)
@@ -657,7 +723,7 @@ func _near_bell()->bool:
 	return not in_hideout and not in_arena and is_instance_valid(world) and world.layout.has("oath_pos") and _distance(hero.position,world.layout.oath_pos)<3.5
 
 func _bell_safe()->bool:
-	if not _near_bell(): return false
+	if not _near_bell() or loom_active or fault_remaining>0 or fault_timer>0: return false
 	for enemy in enemies:
 		if enemy.active and enemy.encounter=="normal" and _distance(world.layout.oath_pos,enemy.position)<7.0: return false
 	return true
@@ -681,21 +747,101 @@ func _oath_action(action:String,index:int)->void:
 			if hud.modal=="oath" and state.claim_cache(index):
 				hud.note("League reward acquired.")
 				_save()
-		"enter","hart":
+		"loom_normal","loom_risk":
+			if hud.modal=="" and _loom_ready(): _start_loom(action=="loom_risk")
+		"enter","hart","threadless":
 			if not in_hideout or hud.modal!="oath": return
 			if action=="hart":
 				if not state.begin_hart(): return
 				arena_kind="hart"
+			elif action=="threadless":
+				if not state.begin_threadless(): return
+				arena_kind="threadless"
 			else:
 				if not state.begin_pinnacle(): return
 				arena_kind="bellkeeper"
 			_save()
 			in_hideout=false
 			in_arena=true
-			_loading("Entering the Winter Court…" if arena_kind=="hart" else "Entering the Hollow Belfry…")
+			_loading("Entering the Winter Court…" if arena_kind=="hart" else ("Entering the Unwoven Vault…" if arena_kind=="threadless" else "Entering the Hollow Belfry…"))
 			await get_tree().process_frame
 			await get_tree().process_frame
 			_build_zone()
+
+func _room_clear(at:Vector3)->bool:
+	for enemy in enemies:
+		if enemy.active and enemy.encounter=="normal" and _distance(enemy.position,at)<6.5: return false
+	return true
+
+func _loom_ready()->bool:
+	return not in_hideout and not in_arena and not loom_active and not loom_done and oath_remaining==0 and fault_remaining==0 and fault_timer==0 and world.layout.has("loom_pos") and state.loom_claimed!=state.expedition and state.oath_cache.size()<state.CACHE_CAPACITY-4 and _distance(hero.position,world.layout.loom_pos)<3.4 and _room_clear(world.layout.loom_pos)
+
+func _start_loom(risky:bool)->void:
+	loom_active=true; loom_risk=risky; loom_timer=1.0; loom_progress=0.0; loom_wave=0; loom_remaining=0
+	hud.note("Stay near the loom to weave the seal. Clear the guardians.")
+	_pulse(world.layout.loom_pos,3.4,Color("#c29ada"))
+	if OS.is_debug_build(): print("GRAVENWAKE_LOOM_START ",int(risky))
+
+func _event_pack(at:Vector3,count:int,kind:String,stage:int,risky:=false)->void:
+	var away:=_flat_dir(hero.position,at)
+	if away.length_squared()<0.01: away=hero.aim
+	if absf(away.x)>absf(away.z): away=Vector3(signf(away.x),0,0)
+	else: away=Vector3(0,0,signf(away.z) if absf(away.z)>0.01 else -1)
+	var lateral:=Vector3(-away.z,0,away.x)
+	var risk:Dictionary=world.risk.duplicate()
+	risk.health*=1.12+0.12*stage+(0.30 if risky else 0.0)
+	risk.damage*=1.03+(0.12 if risky else 0.0)
+	for i in count:
+		var p:=at+away*3.55+lateral*(float(i)-float(count-1)*0.5)*1.05
+		var typ:String=["stalker","warden","caster","brute"][i%4]
+		if kind=="fault" and stage==3 and i==0: typ="guardian"
+		_spawn_encounter(typ,p,risk,i==0 and typ!="guardian",kind,state.map_tier,"gravefault" if typ=="guardian" else "")
+
+func _update_loom(delta:float)->void:
+	if not loom_active or loom_done: return
+	var at:Vector3=world.layout.loom_pos
+	var required:=9.0 if loom_risk else 6.0
+	if _distance(hero.position,at)<3.5:
+		loom_progress=minf(required,loom_progress+delta)
+	loom_timer-=delta
+	if loom_wave<2 and loom_timer<=0 and (loom_wave==0 or loom_progress>=required*0.45):
+		loom_wave+=1; loom_timer=1.0
+		var amount:=5 if loom_risk else (3 if loom_wave==1 else 4)
+		loom_remaining+=amount
+		_event_pack(at,amount,"loom",loom_wave,loom_risk)
+	if loom_progress>=required and loom_remaining==0 and loom_wave==2:
+		loom_active=false; loom_done=true
+		world.finish_event("loom")
+		if state.claim_loom(loom_risk):
+			hud.note("Loom secured — %d threads and gear banked." % (2 if loom_risk else 1))
+			_save()
+			if OS.is_debug_build(): print("GRAVENWAKE_LOOM_VICTORY")
+
+func _update_fault(delta:float)->void:
+	var positions:Array=world.layout.get("fault_positions",[])
+	if positions.is_empty() or fault_done: return
+	if fault_timer>0:
+		fault_timer=maxf(0,fault_timer-delta)
+		if fault_timer==0:
+			fault_remaining=3+fault_stage
+			_event_pack(positions[fault_stage-1],fault_remaining,"fault",fault_stage)
+		return
+	if fault_remaining>0 or fault_stage>=positions.size(): return
+	var at:Vector3=positions[fault_stage]
+	if not loom_active and oath_remaining==0 and _distance(hero.position,at)<2.6 and _room_clear(at) and state.oath_cache.size()<state.CACHE_CAPACITY-4:
+		fault_stage+=1
+		fault_timer=1.0
+		world.show_fault(fault_stage-1)
+		_pulse(at,3.0,Color("#8fc278"))
+		hud.note("Gravefault %d/3 — the buried host rises." % fault_stage)
+		if OS.is_debug_build(): print("GRAVENWAKE_GRAVEFAULT ",fault_stage)
+
+func _exalt_skill(id:String)->void:
+	if in_hideout and hud.modal=="exalt_confirm" and state.exalt(id):
+		_save()
+		hud.note(COMBAT.SKILLS[id].name+" now has a fourth support socket.")
+		if OS.is_debug_build(): print("GRAVENWAKE_EXALTED ",id)
+	hud.modal="skills"
 
 func _spawn_encounter(kind:String,at:Vector3,risk:Dictionary,elite:bool,encounter:String,depth:int,style:="")->Node3D:
 	var enemy=ENEMY.new()
@@ -710,7 +856,7 @@ func _spawn_encounter(kind:String,at:Vector3,risk:Dictionary,elite:bool,encounte
 func _start_oath_wave(stage:int)->void:
 	oath_stage=stage
 	oath_remaining=stage+2
-	oath_countdown=3.0
+	oath_countdown=1.0
 	var center:Vector3=world.layout.oath_pos
 	var away:=_flat_dir(hero.position,center)
 	# At the bell's center, use the hero's aim. Line up all foes on one
@@ -755,7 +901,7 @@ func _update_oath(delta:float)->void:
 # A trail is recorded automatically after its room is cleared. Quarry only
 # appears after all three, at the most distant tracked site.
 func _update_hunt()->void:
-	if hunt_done or is_instance_valid(hunt_quarry) or not world.layout.has("hunt_positions") or not state.can_hunt(): return
+	if hunt_done or is_instance_valid(hunt_quarry) or world.layout.get("hunt_positions",[]).is_empty() or not state.can_hunt(): return
 	if oath_stage>0 and not oath_banked and state.oath_cache.size()>state.CACHE_CAPACITY-4: return
 	var positions:Array=world.layout.hunt_positions
 	for i in positions.size():
@@ -781,7 +927,7 @@ func _update_hunt()->void:
 
 func _deal_enemy_damage(enemy,amount:float)->bool:
 	if enemy.shielded: return false
-	if in_arena and arena_kind=="bellkeeper" and enemy==arena_boss and arena_phase<2:
+	if in_arena and arena_kind in ["bellkeeper","threadless"] and enemy==arena_boss and arena_phase<2:
 		var threshold:float=enemy.max_hp*(0.70 if arena_phase==0 else 0.35)
 		if float(enemy.hp)-amount<=threshold:
 			enemy.damage(maxf(0,float(enemy.hp)-threshold))
@@ -794,7 +940,7 @@ func _deal_enemy_damage(enemy,amount:float)->bool:
 			var risk:Dictionary={"health":1.0+0.2*arena_phase,"damage":0.85,"speed":1.0}
 			for side in [-1,1]:
 				_spawn_encounter("warden" if arena_phase==1 else "caster",Vector3(side*5,0.08,-4 if arena_phase==1 else 3),risk,true,"seal",arena_level)
-			hud.note("The Bellkeeper is sealed — slay both attendants.")
+			hud.note("The Threadless is tethered — sever both keepers." if arena_kind=="threadless" else "The Bellkeeper is sealed — slay both attendants.")
 			if OS.is_debug_build(): print("GRAVENWAKE_PINNACLE_PHASE ",arena_phase)
 			return false
 	return enemy.damage(amount)
@@ -804,6 +950,21 @@ func _kill_encounter(enemy)->void:
 	enemies.erase(enemy)
 	enemy.queue_free()
 	match type:
+		"loom":
+			loom_remaining=maxi(0,loom_remaining-1)
+		"fault":
+			fault_remaining=maxi(0,fault_remaining-1)
+			if fault_remaining==0:
+				if fault_stage>=3:
+					fault_done=true
+					world.finish_event("fault")
+					if state.claim_fault():
+						hud.note("Gravefault sealed — guardian-level gear cached.")
+						_save()
+						if OS.is_debug_build(): print("GRAVENWAKE_GRAVEFAULT_VICTORY")
+				else:
+					world.show_fault(fault_stage)
+					hud.note("Fault has moved. Follow the green marker.")
 		"oath":
 			oath_remaining=maxi(0,oath_remaining-1)
 			if oath_remaining==0:
@@ -825,7 +986,7 @@ func _kill_encounter(enemy)->void:
 			arena_shield=maxi(0,arena_shield-1)
 			if arena_shield==0 and is_instance_valid(arena_boss):
 				arena_boss.set_sealed(false)
-				hud.note("Seal broken — strike the Bellkeeper.")
+				hud.note("Tethers severed — strike the Threadless." if arena_kind=="threadless" else "Seal broken — strike the Bellkeeper.")
 		"pinnacle":
 			arena_boss=null
 			arena_done=true
@@ -839,8 +1000,13 @@ func _kill_encounter(enemy)->void:
 					hud.note("Hart defeated — two Mythic rewards cached.")
 					_save()
 					if OS.is_debug_build(): print("GRAVENWAKE_HART_VICTORY")
+			elif arena_kind=="threadless":
+				if state.claim_threadless():
+					hud.note("Threadless defeated — Binding Page and gear cached.")
+					_save()
+					if OS.is_debug_build(): print("GRAVENWAKE_THREADLESS_VICTORY")
 			elif state.claim_pinnacle():
-				hud.note("Bellkeeper defeated — two Mythic rewards cached.")
+				hud.note("Bellkeeper defeated — two rewards cached.")
 				_save()
 				if OS.is_debug_build(): print("GRAVENWAKE_PINNACLE_VICTORY")
 
@@ -909,7 +1075,11 @@ func _float_text(position:Vector3,value:String,color:Color) -> void:
 	tween.tween_property(label,"modulate:a",0.0,0.55)
 	tween.chain().tween_callback(label.queue_free)
 
+func _update_weapon_visual()->void:
+	if is_instance_valid(hero): hero.set_caster_weapon(str(state.equipment.get("weapon",{}).get("base_id","")) in ["rift_staff","rime_rod","storm_wand","copper_sceptre","u_glassweather"])
+
 func _recalculate(heal:bool=false) -> void:
+	_update_weapon_visual()
 	var old_hp:float=stats.get("max_health",100)
 	var old_focus:float=stats.get("max_focus",50)
 	var old_ward:float=stats.get("ward",0)
@@ -1122,7 +1292,15 @@ func _refresh_hud() -> void:
 	hud.area_level=0 if in_hideout else (arena_level if in_arena else MAPS.area_level(state.map_tier))
 	hud.near_portal=_distance(hero.position,world.gate_pos)<3.2
 	hud.oath_info={"stage":oath_stage,"remaining":oath_remaining,"banked":oath_banked,"near":_near_bell(),"safe":_bell_safe(),"countdown":oath_countdown,"done":arena_done,"phase":arena_phase,"seal":arena_shield,"save_ok":not save_blocked}
-	hud.hunt_info={"traces":hunt_traces.size(),"quarry":is_instance_valid(hunt_quarry),"done":hunt_done}
+	hud.hunt_info={"present":not world.layout.get("hunt_positions",[]).is_empty(),"traces":hunt_traces.size(),"quarry":is_instance_valid(hunt_quarry),"done":hunt_done}
+	hud.loom_info={"ready":_loom_ready(),"active":loom_active,"done":loom_done,"progress":loom_progress/(9.0 if loom_risk else 6.0),"remaining":loom_remaining}
+	hud.fault_info={"present":not world.layout.get("fault_positions",[]).is_empty(),"stage":fault_stage,"remaining":fault_remaining,"done":fault_done}
+	hud.map_loom=Vector2(world.layout.loom_pos.x,world.layout.loom_pos.z) if world.layout.has("loom_pos") and not loom_done else Vector2(INF,INF)
+	var fault_positions:Array=world.layout.get("fault_positions",[])
+	hud.map_fault=Vector2(INF,INF)
+	if not fault_positions.is_empty() and not fault_done:
+		var at:Vector3=fault_positions[clampi(fault_stage-int(fault_remaining>0 or fault_timer>0),0,fault_positions.size()-1)]
+		hud.map_fault=Vector2(at.x,at.z)
 	hud.map_hunt.clear()
 	if world.layout.has("hunt_positions"):
 		for i in world.layout.hunt_positions.size():

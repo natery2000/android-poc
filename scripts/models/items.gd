@@ -31,6 +31,16 @@ const BASES := [
 	{"id":"huntspur","name":"Quarry Treads","slot":"feet","stats":{"evasion":14,"move_speed":0.38},"implicit":{"accuracy":16,"crit_chance":0.04},"league_only":true},
 	{"id":"rimeband","name":"Rimeblood Band","slot":"ring","stats":{"frost_flat":4,"max_focus":8},"implicit":{"frost_res":0.12,"ailment_inc":0.15},"league_only":true},
 	{"id":"hartmantle","name":"Hartbound Mantle","slot":"armor","stats":{"armor":11,"ward":16,"evasion":12},"implicit":{"move_speed":0.45,"frost_inc":0.22,"ward_inc":0.12},"league_only":true},
+	{"id":"storm_wand","name":"Galvanic Wand","slot":"weapon","stats":{"spell_power":9,"power":3},"implicit":{"projectile_speed_inc":0.16}},
+	{"id":"scribe_folio","name":"Saltbound Grimoire","slot":"offhand","stats":{"ward":8,"spell_power":5},"implicit":{"duration_inc":0.2}},
+	{"id":"copper_sceptre","name":"Copper Sceptre","slot":"weapon","stats":{"spell_power":8,"power":5},"implicit":{"spell_crit_chance":0.035,"storm_flat":3}},
+	{"id":"u_glassweather","name":"Glassweather","slot":"weapon","stats":{"spell_power":15,"power":4},"implicit":{"projectile_speed_inc":0.65,"duration_inc":0.35,"cast_speed":0.15},"unique_only":true,"source":"global","min_level":6,"chance":0.0015},
+	{"id":"u_wayfarer","name":"Wayfarer's Oath","slot":"feet","stats":{"evasion":24,"armor":9},"implicit":{"move_speed":1.05,"focus_regen":2.0,"life_regen":1.2},"unique_only":true,"source":"global","min_level":3,"chance":0.003},
+	{"id":"u_stars","name":"Lantern of Drowned Stars","slot":"offhand","stats":{"ward":22,"spell_power":12},"implicit":{"projectile_count":2,"pierce_count":1,"spell_inc":0.35,"cast_speed":0.12},"unique_only":true,"source":"global","min_level":13,"chance":0.0005},
+	{"id":"u_toll","name":"The Silent Toll","slot":"head","stats":{"ward":24,"armor":18,"max_focus":20},"implicit":{"skill_rank_bonus":2,"recovery_inc":0.18,"cost_reduction":0.15},"unique_only":true,"source":"bellkeeper","min_level":8,"chance":0.12},
+	{"id":"u_winter","name":"Winter's Testament","slot":"armor","stats":{"ward":48,"armor":29,"max_health":20},"implicit":{"frost_inc":0.38,"frost_res":0.3,"ward_inc":0.2},"unique_only":true,"source":"hart","min_level":12,"chance":0.13},
+	{"id":"u_codex","name":"The Unspun Codex","slot":"offhand","stats":{"spell_power":17,"ward":25},"implicit":{"duration_inc":0.65,"spell_crit_chance":0.1,"projectile_inc":0.3,"penetration":0.1},"unique_only":true,"source":"threadless","min_level":14,"chance":0.1},
+
 ]
 const AFFIXES := [
 	{"id":"force","name":"Keen","stat":"power","min":2,"max":5,"side":"prefix","group":"power","level":1,"weight":100,"slots":["*"]},
@@ -82,10 +92,15 @@ const AFFIXES := [
 	{"id":"rending","name":"Rending","stat":"physical_inc","min":0.16,"max":0.30,"side":"prefix","group":"physical_inc","level":16,"weight":18,"slots":["weapon","hands","ring"],"min_grade":5},
 	{"id":"salvo","name":"Forked","stat":"projectile_count","min":1.0,"max":1.0,"side":"suffix","group":"projectile","level":17,"weight":12,"slots":["weapon","offhand"],"min_grade":5},
 	{"id":"illuminated","name":"Illuminated","stat":"skill_rank_bonus","min":2.0,"max":2.0,"side":"prefix","group":"skill_rank","level":18,"weight":10,"slots":["weapon","offhand","head"],"min_grade":5},
+	{"id":"velocity","name":"Windborne","stat":"projectile_speed_inc","min":0.12,"max":0.25,"side":"suffix","group":"projectile_speed","level":2,"weight":70,"slots":["weapon","offhand","hands","ring"]},
+	{"id":"lasting","name":"Enduring","stat":"duration_inc","min":0.12,"max":0.25,"side":"suffix","group":"duration","level":3,"weight":65,"slots":["weapon","offhand","head","charm"]},
+	{"id":"ballistic","name":"Ballistic","stat":"projectile_inc","min":0.12,"max":0.25,"side":"prefix","group":"projectile_damage","level":4,"weight":70,"slots":["weapon","offhand","hands","ring"]},
+	{"id":"spellcrit","name":"Fulgent","stat":"spell_crit_chance","min":0.025,"max":0.065,"side":"suffix","group":"spell_crit","level":5,"weight":65,"slots":["weapon","offhand","head","charm"]},
+
 ]
-const LABELS := ["Common","Fine","Rare","Mythic"]
-const COLORS := [Color("#d3d3c6"),Color("#84cde9"),Color("#e9c17b"),Color("#e494d1")]
-const LIMITS := [0,1,3,3]
+const LABELS := ["Common","Fine","Rare","Mythic","Unique"]
+const COLORS := [Color("#d3d3c6"),Color("#84cde9"),Color("#e9c17b"),Color("#e494d1"),Color("#e78b42")]
+const LIMITS := [0,1,3,3,0]
 const TIER_WEIGHTS := [100,65,40,24,14]
 const STAT_LABELS = STATS.LABELS
 const CRAFTS := {
@@ -183,7 +198,7 @@ static func _target_count(rarity:int,rng:RandomNumberGenerator)->int:
 
 static func _base_stats(base:Dictionary,level:int)->Dictionary:
 	var stats:Dictionary={}
-	for key in base.stats: stats[key]=float(base.stats[key])*(1.0+0.10*(level-1))
+	for key in base.stats: stats[key]=float(base.stats[key])*(1.0 if base.get("unique_only",false) else 1.0+0.10*(level-1))
 	return stats
 
 static func rebuild(item:Dictionary)->Dictionary:
@@ -202,15 +217,26 @@ static func roll(rng:RandomNumberGenerator,item_level:int,forced_rarity:=-1,forc
 	var level:=clampi(item_level,1,500)
 	var base:=base_by_id(forced_base)
 	if base.is_empty():
-		var pool:=BASES.filter(func(b): return not b.get("league_only",false))
+		var pool:=BASES.filter(func(b): return not b.get("league_only",false) and not b.get("unique_only",false))
 		base=pool[rng.randi_range(0,pool.size()-1)]
 	var rarity:=rarity_for(rng,level) if forced_rarity<0 else clampi(forced_rarity,0,3)
+	if base.get("unique_only",false):
+		if level<int(base.min_level): return {}
+		rarity=4
 	var item:Dictionary={"schema":2,"id":str(rng.randi())+"-"+str(rng.randi()),"base_id":base.id,"slot":base.slot,"rarity":rarity,"level":level,"affixes":[]}
-	for i in _target_count(rarity,rng):
+	for i in (0 if rarity==4 else _target_count(rarity,rng)):
 		if not _append_affix(item,rng): break
 	return rebuild(item)
 
+static func unique_drop(rng:RandomNumberGenerator,level:int,source:String)->Dictionary:
+	# Independent source-gated chances. Higher-power global finds are deliberately rarer.
+	for base in BASES:
+		if base.get("unique_only",false) and base.source==source and level>=int(base.min_level) and rng.randf()<float(base.chance):
+			return roll(rng,level,4,base.id)
+	return {}
+
 static func craft_possible(item:Dictionary,action:String)->bool:
+	if int(item.rarity)==4: return false
 	match action:
 		"temper": return int(item.rarity)>0
 		"inscribe": return not eligible(item).is_empty()
@@ -276,9 +302,11 @@ static func valid(item:Variant)->bool:
 	for key in ["schema","id","base_id","name","slot","rarity","level","stats","base_stats","implicit","affixes"]:
 		if not item.has(key): return false
 	if item.schema!=2 or not (item.id is String and item.base_id is String and item.name is String and item.slot is String and item.affixes is Array): return false
-	if item.id.is_empty() or item.id.length()>80 or not _int_in_range(item.rarity,0,3) or not _int_in_range(item.level,1,500): return false
+	if item.id.is_empty() or item.id.length()>80 or not _int_in_range(item.rarity,0,4) or not _int_in_range(item.level,1,500): return false
 	var base:=base_by_id(item.base_id)
 	if base.is_empty() or item.slot!=base.slot: return false
+	if (int(item.rarity)==4)!=bool(base.get("unique_only",false)): return false
+	if int(item.rarity)==4 and int(item.level)<int(base.min_level): return false
 	var limit:int=LIMITS[int(item.rarity)]
 	if item.affixes.size()>limit*2: return false
 	var sides:Dictionary={"prefix":0,"suffix":0}

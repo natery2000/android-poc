@@ -2,7 +2,11 @@
 
 This is a design backlog, not a promise that these mechanics exist yet. It is based on the current catalogs in `scripts/models/items.gd`, `stats.gd`, `combat.gd`, `skillbook.gd` and `talents.gd`. Keep new content tied to a skill or build archetype; avoid flooding the global affix pool with irrelevant rolls.
 
-## Current coverage
+## 1.0 implementation update
+- Implemented Stormglass and the Weave three-lane passive discipline: velocity, lifetime, projectile count, projectile damage, spell crit, cast speed, chain, pierce and penetration. New caster bases: Storm Wand, Saltbound Grimoire, Copper Sceptre. New explicit affixes: projectile speed, duration, projectile damage, spell critical chance; Momentum and Enduring supports. Six source-gated fixed-stat uniques. The historical audit below identifies original gaps; these completed pieces supersede the conflicting statements.
+- **Next recommendation:** dedicated void/decay DoT spell plus separate DoT/ailment stats, typed spell-only added damage, specialist caster robe/hood/gloves, ward recharge, and a crafting eligibility preview. Avoid expanding the affix pool before the mechanics are implemented. Unique rule-changing effects and weapon compatibility are still future work.
+
+## Pre-1.0 coverage (historical)
 
 - 29 bases across 8 slots: 6 weapons, 3 offhands, 4 heads, 4 body armors, 2 gloves, 3 boots, 3 charms, 4 rings. The weapon entries are Iron Edge, Ash Sabre, Rift Staff, Void Blade, Rime Rod and Ashwood Longbow. Weapons and offhands currently do not impose skill or two-handed restrictions.
 - 47 explicit affix families, weighted by slot and item level, with 3 prefix/3 suffix limits for Rare/Mythic. T5–T1 unlock at iLvl 1/4/7/10/13. New high-level gates are Rending (physical increased damage, 16), Forked (+1 projectile, 17), and Illuminated (fixed +2 skill ranks, 18). Crafting never changes the base's original item level.

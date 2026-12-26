@@ -39,6 +39,14 @@ func _run()->void:
 		check(not base_ids.has(base.id),"unique base ID")
 		base_ids[base.id]=true
 		check(base.slot in ITEMS.SLOTS and STATS.valid_values(base.stats) and STATS.valid_values(base.implicit),"valid base data")
+		if base.get("unique_only",false):
+			var unique:=ITEMS.roll(a,int(base.min_level),4,base.id)
+			check(ITEMS.valid(unique) and unique.rarity==4 and unique.affixes.is_empty(),"fixed unique validates")
+			check(ITEMS.roll(a,int(base.min_level)-1,4,base.id).is_empty(),"unique item level gate")
+			check(unique.stats==ITEMS.roll(a,40,4,base.id).stats,"unique stats fixed across item levels")
+			for action in ["temper","inscribe","refine","ascend"]:
+				check(not ITEMS.craft_possible(unique,action) and ITEMS.craft(unique,action,a).is_empty(),"unique cannot be rerolled")
+			continue
 		for rarity in 4:
 			for level in [1,4,7,15,40]:
 				for i in 6:
@@ -168,7 +176,7 @@ func _run()->void:
 	var migrated=CHARACTER.new()
 	check(migrated.restore(old_save),"v1 legacy save migrates")
 	check(migrated.equipment.weapon.id=="old-weapon" and near(migrated.equipment.weapon.stats.power,19.1),"legacy roll preserved")
-	check(migrated.level==8 and migrated.map_tier==4 and migrated.map_unlocked==4 and migrated.chart_count(4)==2 and migrated.dust==23 and migrated.allocated.is_empty() and migrated.points==8 and migrated.refunded_tree and migrated.to_dict().version==7,"legacy progression preserved")
+	check(migrated.level==8 and migrated.map_tier==4 and migrated.map_unlocked==4 and migrated.chart_count(4)==2 and migrated.dust==23 and migrated.allocated.is_empty() and migrated.points==8 and migrated.refunded_tree and migrated.to_dict().version==8,"legacy progression preserved")
 	var bad:=c.to_dict().duplicate(true)
 	bad.inventory[0].stats.power=999
 	var old_dust:int=loaded.dust
@@ -247,8 +255,12 @@ func _run()->void:
 			check(map.rooms[-2]==map.boss_room and map.rooms[-1]==map.exit_room and map.edges[-1]==[map.boss_room,map.exit_room],"guardian immediately precedes exit")
 			check(map.edges.filter(func(e): return map.exit_room in e).size()==1 and map.edges.filter(func(e): return map.boss_room in e).size()==2,"exit leaf accessible only through guardian")
 			check(map.oath_room not in [map.boss_room,map.exit_room,DUNGEONS.START_ROOM],"bell in ordinary room")
-			check(map.hunt_positions.size()==3 and map.hunt_positions[0]!=map.hunt_positions[1] and map.hunt_positions[1]!=map.hunt_positions[2] and map.hunt_positions[0]!=map.hunt_positions[2],"three unique hunt trail sites")
-			for pos in map.hunt_positions: check(pos!=map.oath_pos and map.tiles.has(DUNGEONS.tile_at(pos)),"hunt trail on ordinary floor separate from bell")
+			check(map.has("oath_pos")==map.league_flags.oath and map.league_flags.loom and map.tiles.has(DUNGEONS.tile_at(map.loom_pos)),"optional bell and guaranteed reachable loom")
+			check(map.hunt_positions.size()==(3 if map.league_flags.hunt else 0),"optional hunt cadence")
+			check(map.fault_positions.size()==(3 if map.league_flags.gravefault else 0),"optional gravefault cadence")
+			check(map.room_shapes.size()==map.rooms.size(),"varied room footprint catalog")
+			for pos in map.fault_positions: check(map.tiles.has(DUNGEONS.tile_at(pos)) and pos!=map.loom_pos,"fault sites reachable")
+			for pos in map.hunt_positions: check(pos!=map.get("oath_pos",Vector3.INF) and map.tiles.has(DUNGEONS.tile_at(pos)),"hunt trail on ordinary floor separate from bell")
 			check(map.required==ceili(map.spawn.size()*0.75) and map.spawn.size()<=100,"clear requirement and enemy budget")
 			distinct[str(map.rooms)+str(map.edges)]=true
 			var start:=DUNGEONS.tile_at(map.start)
@@ -276,6 +288,15 @@ func _run()->void:
 			check(bosses==1 and elites>=1+int(map.risk.elites),"elite budget and one guardian")
 			check(DUNGEONS.line_open(map.tiles,map.start,map.start) and not DUNGEONS.line_open(map.tiles,map.start,Vector3(30,0,30)),"wall LOS blocks outside layout")
 	check(distinct.size()>8,"varied room graph")
+	var appearances:Dictionary={"oath":0,"hunt":0,"gravefault":0,"loom":0}
+	for i in 1000:
+		var flags:=DUNGEONS.league_flags(71911+i*337,i%16+1,i)
+		for key in appearances: appearances[key]+=int(flags[key])
+	check(abs(appearances.oath-350)<60 and abs(appearances.hunt-450)<60 and abs(appearances.gravefault-350)<60 and appearances.loom==1000,"league cadence statistical sanity")
+	var spell_stats:=STATS.DEFAULTS.duplicate()
+	spell_stats.projectile_speed_inc=0.5;spell_stats.duration_inc=0.5;spell_stats.projectile_count=2;spell_stats.spell_crit_chance=0.12
+	var mote:=COMBAT.profile("stormglass",spell_stats,BOOK.descriptors(["fan","momentum","enduring"]))
+	check(mote.roaming and mote.projectiles==7 and near(mote.velocity,17.55) and near(mote.duration,4.68) and near(mote.source.crit_chance,spell_stats.crit_chance+0.12),"roaming spell scales quantity, speed, lifetime and scoped crit")
 	check(DUNGEONS.route_def(0).loot<DUNGEONS.route_def(1).loot and DUNGEONS.route_def(1).loot<DUNGEONS.route_def(2).loot,"route reward scales with risk")
 
 	# Skill catalog, progression, links, cast plans and graph.
@@ -379,7 +400,9 @@ func _run()->void:
 	check(oath.begin_oath() and not oath.begin_oath(),"one oath per expedition")
 	check(oath.bank_oath(3) and oath.oath_seals==6 and oath.oath_cache.size()==3 and oath.oath_cache[0].base_id in ["bellchain","oathband"],"maximum vow exclusive cache and seal reward")
 	check(not oath.bank_oath(3),"no double bank")
-	check(oath.begin_pinnacle() and oath.oath_seals==0 and not oath.begin_pinnacle(),"pinnacle entry consumes six seals")
+	check(not oath.begin_pinnacle(),"one full Oath is insufficient")
+	oath.oath_seals=18
+	check(oath.begin_pinnacle() and oath.oath_seals==0 and not oath.begin_pinnacle(),"pinnacle entry consumes eighteen seals")
 	check(oath.claim_pinnacle() and not oath.claim_pinnacle() and oath.oath_cache.size()==5 and oath.oath_cache[3].base_id=="bellcrown","pinnacle rewards exactly once")
 	var restored_oath=CHARACTER.new()
 	check(restored_oath.restore(oath.to_dict()) and restored_oath.oath_cache==oath.oath_cache and restored_oath.oath_seals==oath.oath_seals and restored_oath.oath_attempted==oath.oath_attempted and restored_oath.pinnacle_wins==1,"oath save roundtrip")
@@ -406,6 +429,26 @@ func _run()->void:
 	old6.version=6
 	old6.erase("map_tier");old6.erase("map_unlocked");old6.depth=96
 	check(mapped.restore(old6) and mapped.map_tier==16 and mapped.map_unlocked==16 and mapped.chart_count(16)==2,"infinite old depth migration safely caps at 16")
+	var aspirant=CHARACTER.new()
+	aspirant.initialize(88)
+	aspirant.level=20
+	aspirant.mastery["stormglass"]={"rank":8,"xp":0}
+	check(not aspirant.can_exalt("stormglass"),"fourth link aspirational gate")
+	aspirant.completed_tiers=[16]
+	aspirant.map_unlocked=16
+	aspirant.threadless_attempts=2;aspirant.threadless_wins=2;aspirant.sigil_pages=2
+	check(aspirant.exalt("stormglass") and aspirant.socket_count("stormglass")==4 and not aspirant.exalt("lance") and aspirant.sigil_pages==0,"fourth socket permanently bound to one skill")
+	for support in ["fan","momentum","enduring","weight"]: check(aspirant.toggle_support("stormglass",support),"four distinct compatible sockets")
+	check(not aspirant.toggle_support("stormglass","needle"),"fifth link disallowed")
+	var restored_exalt=CHARACTER.new()
+	check(restored_exalt.restore(aspirant.to_dict()) and restored_exalt.exalted_skill=="stormglass" and restored_exalt.skill_links("stormglass").size()==4,"fourth support survives save")
+	var pre10:Dictionary=aspirant.to_dict()
+	pre10.version=7;pre10.oath_seals=6
+	check(restored_exalt.restore(pre10) and restored_exalt.oath_seals==18 and restored_exalt.exalted_skill=="","v7 seals retain previous boss purchasing power")
+	var uniques=CHARACTER.new()
+	uniques.initialize(19)
+	var stars:=ITEMS.roll(a,13,4,"u_stars")
+	check(not uniques.toggle_auto_salvage(4) and uniques.collect(stars)=="picked" and uniques.bulk_salvage(4).count==0 and uniques.inventory[0].id==stars.id,"unique protected from both automated salvage methods")
 	var hunt=CHARACTER.new()
 	hunt.initialize(818)
 	for i in 4:
@@ -573,6 +616,26 @@ func _run()->void:
 	scene._update_fields(0.65)
 	check(scene.fields.is_empty(),"four-pulse field expires")
 
+	# A real roaming cast reflects from a wall, carries its snapshot and expires.
+	for projectile in scene.projectiles: projectile.node.queue_free()
+	scene.projectiles.clear()
+	scene.state.bind_skill(2,"stormglass")
+	scene.state.links["stormglass"]=["fan","momentum"]
+	scene.cooldowns.clear()
+	scene.focus=scene.stats.max_focus
+	scene._cast("rime")
+	check(scene.projectiles.size()==5 and scene.projectiles[0].roaming,"live stormglass volley spawns five motes")
+	if not scene.projectiles.is_empty():
+		var mote_live:Dictionary=scene.projectiles[0]
+		var edge_tile:=DUNGEONS.tile_at(scene.world.start_pos)+Vector2i(0,1)
+		mote_live.node.position=DUNGEONS.world_pos(edge_tile)+Vector3(0,0.45,0.9)
+		mote_live.direction=Vector3(0,0,1)
+		mote_live.phase=0.0
+		scene._update_projectiles(0.1)
+		check(mote_live in scene.projectiles and mote_live.direction.z<0,"stormglass reflects at a real wall")
+	for projectile in scene.projectiles: projectile.remaining=0.001
+	scene._update_projectiles(0.01)
+	check(scene.projectiles.is_empty(),"stormglass expires after lifetime")
 	scene.stats.ward=25.0
 	scene.ward=25.0
 	var health:float=scene.hp
@@ -594,11 +657,15 @@ func _run()->void:
 	check(scene.gate_open and scene.enemies.is_empty(),"map gate opens")
 	check(scene.state.sigils>=1 and scene.state.map_unlocked==2 and scene.state.chart_count(2)>=1,"guardian and completion pay currency and next chart")
 	scene.hero.position=scene.world.gate_pos
-	scene._request_home(false)
+	scene._physics_process(0.01)
 	await process_frame
 	await process_frame
-	check(scene.in_hideout and scene.enemies.is_empty(),"final room portal returns to refuge")
+	check(scene.in_hideout and scene.enemies.is_empty(),"automatic final room portal returns to refuge")
 	scene.hud.modal="maps"
+	while true:
+		var flags:=DUNGEONS.league_flags(scene.state.run_seed,2,2)
+		if flags.oath and flags.hunt and flags.gravefault: break
+		scene.state.run_seed+=1
 	scene._enter_map(2,2)
 	check(scene.hud.modal=="loading" and scene.transitioning,"map entry acknowledges loading")
 	await process_frame
@@ -632,11 +699,11 @@ func _run()->void:
 	var prior_foes:int=scene.enemies.size()
 	scene.hud.modal=""
 	scene._oath_action("start",-1)
-	check(scene.oath_stage==1 and scene.oath_remaining==3 and scene.oath_countdown==3.0 and scene.enemies.size()==prior_foes and scene.hud.modal=="","bell starts visible countdown, no menu or instant ambush")
+	check(scene.oath_stage==1 and scene.oath_remaining==3 and scene.oath_countdown==1.0 and scene.enemies.size()==prior_foes and scene.hud.modal=="","bell starts visible countdown, no menu or instant ambush")
 	for stage in range(1,4):
-		scene._update_oath(1.5)
+		scene._update_oath(0.45)
 		check(scene.oath_countdown>0 and scene.enemies.size()==prior_foes,"warning precedes every wave")
-		scene._update_oath(1.6)
+		scene._update_oath(0.56)
 		check(scene.oath_countdown==0 and scene.enemies.size()==prior_foes+stage+2,"wave spawns after warning")
 		for e in scene.enemies.duplicate():
 			if e.encounter=="oath":
@@ -658,12 +725,35 @@ func _run()->void:
 	scene._kill(scene.hunt_quarry)
 	check(scene.hunt_done and scene.state.hunt_marks==1 and scene.kills==quota and scene.state.oath_cache.size()==4,"quarry rewards independent of map clear quota")
 
+	scene.hero.position=scene.world.layout.loom_pos
+	for e in scene.enemies.duplicate():
+		if e.encounter=="normal" and scene._distance(e.position,scene.hero.position)<6.5: scene._kill(e)
+	scene._oath_action("loom_risk",-1)
+	check(scene.loom_active,"Loom starts after local clear")
+	scene._update_loom(1.1)
+	for e in scene.enemies.duplicate():
+		if e.encounter=="loom": scene._kill(e)
+	scene._update_loom(4.0)
+	for e in scene.enemies.duplicate():
+		if e.encounter=="loom": scene._kill(e)
+	scene._update_loom(4.0)
+	check(scene.loom_done and scene.state.loom_threads==2 and scene.state.oath_cache.size()==5,"overcharged loom auto-banks two threads")
+	for at in scene.world.layout.fault_positions:
+		for e in scene.enemies.duplicate():
+			if e.encounter=="normal" and scene._distance(e.position,at)<6.5: scene._kill(e)
+		scene.hero.position=at
+		scene._update_fault(0.01)
+		scene._update_fault(1.01)
+		for e in scene.enemies.duplicate():
+			if e.encounter=="fault": scene._kill(e)
+	check(scene.fault_done and scene.state.fault_wins==1 and scene.state.oath_cache.size()==6,"three gravefault sites seal and reward once")
 	var exp:int=scene.state.expedition
 	scene.hero.position=scene.world.gate_pos
 	scene._request_home(false)
 	await process_frame
 	await process_frame
 	check(scene.in_hideout,"map return before pinnacle")
+	scene.state.oath_seals=18
 	scene.hud.modal="oath"
 	scene._oath_action("enter",-1)
 	await process_frame
@@ -686,7 +776,7 @@ func _run()->void:
 			check(not pinnacle.shielded and scene.arena_shield==0,"attendant deaths unseal boss")
 		check(scene._deal_enemy_damage(pinnacle,999999),"final phase can be defeated")
 		scene._kill(pinnacle)
-		check(scene.arena_done and scene.gate_open and scene.state.pinnacle_wins==1 and scene.state.oath_cache.size()==6,"pinnacle victory pays cache and return gate")
+		check(scene.arena_done and scene.gate_open and scene.state.pinnacle_wins==1 and scene.state.oath_cache.size()==8,"pinnacle victory pays cache and return gate")
 	scene.hero.position=scene.world.gate_pos
 	scene._request_home(false)
 	await process_frame
@@ -719,7 +809,25 @@ func _run()->void:
 		check(scene.hazards.is_empty(),"frost expires")
 		check(scene._deal_enemy_damage(hart,999999) and scene.arena_phase==0,"Hart does not inherit Bellkeeper seals")
 		scene._kill(hart)
-		check(scene.state.hart_wins==1 and scene.state.oath_cache.size()==8 and scene.gate_open,"Hart victory pays two mythics")
+		check(scene.state.hart_wins==1 and scene.state.oath_cache.size()==10 and scene.gate_open,"Hart victory pays two mythics")
+	scene.hero.position=scene.world.gate_pos
+	scene._request_home(false)
+	await process_frame
+	await process_frame
+	scene.state.loom_threads=6
+	scene.hud.modal="oath"
+	scene._oath_action("threadless",-1)
+	await process_frame
+	await process_frame
+	check(scene.in_arena and scene.arena_kind=="threadless" and scene.state.loom_threads==0,"Vault portal consumes six threads")
+	var threadless=scene.arena_boss
+	for phase in range(1,3):
+		check(not scene._deal_enemy_damage(threadless,999999) and threadless.shielded and scene.arena_phase==phase,"Threadless tethers block phase skip")
+		for e in scene.enemies.duplicate():
+			if e.encounter=="seal": scene._kill(e)
+	check(scene._deal_enemy_damage(threadless,999999),"Threadless final phase vulnerable")
+	scene._kill(threadless)
+	check(scene.state.sigil_pages==1 and scene.state.threadless_wins==1 and scene.state.oath_cache.size()==12 and scene.gate_open,"Vault awards Binding Page and two items")
 	scene.hero.position=scene.world.gate_pos
 	scene._request_home(false)
 	await process_frame

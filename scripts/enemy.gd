@@ -87,10 +87,14 @@ func configure(type: String,depth: int,risk:Dictionary={},is_elite:bool=false,st
 				label_name="The Pale Quarry"; max_hp*=1.55; attack_damage*=0.95; speed=3.0; tint=Color("#6f9399"); attack_type="frost"; defenses.frost_res=0.30; defenses.fire_res=-0.10; defenses.block=0.04
 			"hart":
 				label_name="The Hart of Winter"; max_hp*=3.9; attack_damage*=1.05; speed=2.4; tint=Color("#718d94"); attack_type="frost"; defenses.frost_res=0.38; defenses.fire_res=-0.08; defenses.block=0.04
+			"threadless":
+				label_name="The Threadless"; max_hp*=4.6; attack_damage*=1.1; tint=Color("#796394"); attack_type="void"; defenses.void_res=0.32; defenses.block=0.05
+			"gravefault":
+				label_name="Buried Sentinel"; max_hp*=1.35; attack_damage*=0.95; tint=Color("#57694a"); attack_type="physical"
 			"forge":
 				label_name="The Furnace Castellan"; max_hp*=1.32; tint=Color("#824d39"); attack_type="fire"; defenses.fire_res=0.38
 		if boss_style!="": reach=6.0; trigger_dist=12
-		if boss_style in ["bellkeeper","hart"]: reach=8.0; trigger_dist=22.0
+		if boss_style in ["bellkeeper","hart","threadless"]: reach=8.0; trigger_dist=22.0
 		if boss_style=="quarry": reach=5.2; trigger_dist=10.0
 	max_hp*=float(risk.get("health",1.0))
 	attack_damage*=float(risk.get("damage",1.0))
@@ -123,12 +127,12 @@ func _ready() -> void:
 	var iron:=GEO.material(Color("#68645d"),0,0.3)
 	var glow:=GEO.material(Color("#d97b49"),0.36)
 	# Ragged mail and fabric, narrow silhouettes, recessed eyes and real weapons.
-	GEO.cylinder(visual,0.23,0.73,body,Vector3(0,0.99,0),7,0.33)
+	GEO.profile_mesh(visual,[Vector2(0.32 if kind=="caster" else 0.26,0),Vector2(0.26,0.15),Vector2(0.23,0.32),Vector2(0.36 if kind=="brute" else 0.31,0.55),Vector2(0.21,0.73),Vector2(0,0.76)],body,Vector3(0,0.62,0),12,0.75)
 	GEO.box(visual,Vector3(0.48,0.10,0.43),dark,Vector3(0,0.67,0))
 	GEO.cylinder(visual,0.20,0.32,bone,Vector3(0,1.48,0),7,0.16)
 	GEO.box(visual,Vector3(0.31,0.075,0.06),dark,Vector3(0,1.51,-0.193))
 	GEO.box(visual,Vector3(0.19,0.10,0.12),bone,Vector3(0,1.33,-0.09))
-	GEO.cylinder(visual,0.245,0.23,dark,Vector3(0,1.70,0.025),7,0.025)
+	GEO.profile_mesh(visual,[Vector2(0.25,0),Vector2(0.24,0.17),Vector2(0.14,0.30),Vector2(0,0.36)],dark,Vector3(0,1.55,0.03),12,0.85)
 	GEO.cloth_panel(visual,body,Vector3(0,0.80,0.23),0.62,0.99,0.22)
 	for side in [-1.0,1.0]:
 		GEO.sphere(visual,0.032,glow,Vector3(side*0.086,1.51,-0.232))
@@ -138,6 +142,7 @@ func _ready() -> void:
 		arm.rotation.z=side*0.21
 		GEO.box(visual,Vector3(0.20,0.14,0.30),iron,Vector3(side*0.33,1.23,0))
 	if kind=="caster":
+		GEO.profile_mesh(visual,[Vector2(0.42,0),Vector2(0.31,0.37),Vector2(0.23,0.64)],body,Vector3(0,0.16,0),12,0.78)
 		GEO.cylinder(visual,0.038,1.77,dark,Vector3(0.50,0.91,-0.08),7)
 		GEO.cylinder(visual,0.15,0.27,GEO.material(Color("#9f91b5"),0.65),Vector3(0.50,1.83,-0.08),5,0.02)
 	elif kind in ["guardian","warden","brute"]:
@@ -152,7 +157,7 @@ func _ready() -> void:
 	else:
 		GEO.box(visual,Vector3(0.095,0.06,0.63),iron,Vector3(0.46,0.82,-0.36))
 		GEO.box(visual,Vector3(0.24,0.07,0.08),dark,Vector3(0.46,0.82,-0.06))
-	if boss_style=="bellkeeper":
+	if boss_style in ["bellkeeper","threadless"]:
 		var bronze:=GEO.material(Color("#b49150"),0.1,0.48)
 		GEO.cylinder(visual,0.27,0.16,bronze,Vector3(0,1.78,0),8)
 		for i in 6:
@@ -171,6 +176,16 @@ func _ready() -> void:
 				var branch:=GEO.cylinder(visual,0.056,0.41,ivory,Vector3(side*(0.42+j*0.11),2.09+j*0.20,0),5,0.01)
 				branch.rotation.z=-side*0.82
 		GEO.cloth_panel(visual,GEO.material(Color("#42666e")),Vector3(0,0.84,0.31),0.78,1.17,0.23)
+	if kind=="brute":
+		for side in [-1.0,1.0]:
+			GEO.cylinder(visual,0.10,0.43,bone,Vector3(side*0.27,1.81,0),7,0.02).rotation.z=-side*0.52
+			GEO.profile_mesh(visual,[Vector2(0.05,0),Vector2(0.22,0.12),Vector2(0.18,0.25),Vector2(0.03,0.31)],iron,Vector3(side*0.34,1.25,0),10)
+	if boss_style=="threadless":
+		var thread:=GEO.material(Color("#c7a8e6"),0.5)
+		for j in 5:
+			var a:=TAU*j/5.0
+			GEO.cylinder(visual,0.075,0.58,thread,Vector3(cos(a)*0.27,1.95,sin(a)*0.27),6,0.0)
+		GEO.cloth_panel(visual,body,Vector3(0,0.84,0.33),0.90,1.26,0.32)
 	if elite:
 		var badge:=GEO.material(Color("#d9ab62"),0.5)
 		GEO.box(visual,Vector3(0.64,0.13,0.40),badge,Vector3(0,1.27,0))
@@ -182,7 +197,7 @@ func _ready() -> void:
 	ring.ring_segments=5
 	telegraph=GEO.instance(self,ring,GEO.material(Color("#f06b52"),0.80),Vector3(0,0.09,0))
 	telegraph.visible=false
-	if boss_style=="bellkeeper":
+	if boss_style in ["bellkeeper","threadless"]:
 		var seal:=TorusMesh.new()
 		seal.inner_radius=1.5
 		seal.outer_radius=1.78
@@ -243,6 +258,17 @@ func _prepare_attack(target:Vector3,dir:Vector3)->void:
 				strike_radius=[2.6,3.4,2.9][pattern]
 				windup=[0.95,1.05,1.35][pattern]
 				strike_hazard=pattern==2 or (hp/max_hp<0.25 and aimed)
+			"threadless":
+				var pattern:=attack_cycle%3
+				aimed=pattern!=0
+				strike_spell=aimed
+				strike_type="void" if aimed else "physical"
+				strike_radius=[4.0,2.1,3.1][pattern]
+				windup=[1.25,0.8,1.35][pattern]
+				strike_hazard=pattern==2
+			"gravefault":
+				aimed=heavy; strike_spell=false; strike_type="physical"
+				strike_radius=3.2 if heavy else 2.4; windup=1.1 if heavy else 0.7
 			"forge":
 				aimed=heavy
 				strike_spell=heavy
@@ -291,7 +317,7 @@ func tick(delta: float,target: Vector3,separation: Vector3,world=null) -> Dictio
 	elif recovery>0:
 		recovery-=delta*conditions.move_factor()
 		telegraph.visible=false
-	elif dist<reach and clear and (kind!="guardian" or boss_style=="" or dist<3.5 or attack_cycle%2==1 or boss_style in ["cloister","bellkeeper","hart"]):
+	elif dist<reach and clear and (kind!="guardian" or boss_style=="" or dist<3.5 or attack_cycle%2==1 or boss_style in ["cloister","bellkeeper","hart","threadless"]):
 		_prepare_attack(target,dir)
 	else:
 		nav_delay-=delta

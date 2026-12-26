@@ -2,7 +2,27 @@
 
 An offline isometric loot-driven ARPG in Godot 4.8, with original world, terminology, assets and mechanics. The Signal Foundry prototype is preserved in `archive/signal-foundry-poc`.
 
-## Milestone 0.7 — Hearthstone Refuge & The Pale Hunt
+## Release 1.0 — Sepulchral Loom
+
+- **World and presentation:** six environmental families (ossuary, cloister, forge, fen, sanctuary, frost), five actual room footprints, irregular slate/stone paving, earth, rubble, masonry, altered room silhouettes, sculpted procedural character and enemy geometry, visible caster weapons, and a perspective camera with a lower viewing angle. Compact original blackened-metal HUD and serif headings; no imported game artwork. Keep the mobile Compatibility renderer and shared navigation grid.
+- **Stormglass (level 2):** casts three wandering storm motes that reflect off walls, expire by lifetime, and use a per-cast 0.65-second target re-hit lockout. Scales with count, velocity, duration, projectile/spell/storm damage, spell crit, penetration, cast speed, pierce and chain. Momentum and Enduring join the support pool. New Weave discipline has Velocity, Persistence and Voltage paths. Three caster bases and four explicit affix families. Hold any skill button to recast on cooldown when focus permits.
+- **Maps and encounters:** walk through an unlocked exit to automatically return to the refuge. Emergency HOME remains a confirmed abandon action. Current league Sepulchral Loom in every map: clear its room and choose weave (6 seconds, two waves, one thread) or overcharge (9 seconds, tougher waves, two threads). Six threads enter the Unwoven Vault; defeat the Threadless and its tether phases for a Binding Page and two gear rewards. Gravefault (35% of maps) is an original three-site wandering fissure event: approach each after clearing nearby foes, clear the host, defeat its last guardian, and automatically bank guardian-level loot.
+- **League economy:** Oath 35% and Hunt 45% per map, independently; Bell warning is one second. Maximum Vow awards six seals, three full Vows buy a Belfry entry (18 seals), expected 8.57 maps per entry. Four Hunt marks buy a Winter Court entry, expected 8.89 maps. Vault entry takes three overcharged or six normal successes. These averages assume completed encounters; random appearances and deaths vary. Shared 40-slot cache.
+- **Fourth support:** clear T16, reach natural mastery 8 on the chosen skill, defeat Threadless twice and spend two Binding Pages at refuge. Exactly one skill per character may receive a permanent fourth support; existing links and mastery remain intact.
+- **Unique rarity:** fixed base/implicit values, no random affixes; protected from auto/bulk salvage. Manual salvage still requires confirmation. Ordinary unique chances are per eligible gear roll, not per monster; pinnacle odds apply to the second reward, replacing a Mythic. Rates are initial balance targets, not guaranteed outcomes.
+
+| Unique | Minimum iLvl | Source | Chance |
+|---|---:|---|---:|
+| Wayfarer's Oath | 3 | Global | 0.30% |
+| Glassweather | 6 | Global | 0.15% |
+| Lantern of Drowned Stars | 13 | Global | 0.05% |
+| The Silent Toll | 8 | Bellkeeper | 12% |
+| Winter's Testament | 12 | Hart | 13% |
+| The Unspun Codex | 14 | Threadless | 10% |
+
+- **Upgrade:** schema 8, Android versionCode 8, versionName 1.0.0. Same package and pinned persistent signing cert. Existing seals triple during migration so previously earned boss access retains purchasing power. Character slots, items, tree, maps and league progress preserved. The map rule remains 1–16 and drops up to iLvl18 (guardian/pinnacle). Report balance, camera, and device frame-rate issues after real play.
+
+## Milestone 0.7 (historical) — Hearthstone Refuge & The Pale Hunt
 
 - **Hideout:** every character logs into the safe Hearthstone Refuge, with a Waygate for maps and the Leagues panel for both pinnacle bosses and their shared persistent 24-slot reward cache. Return HOME at any time with confirmation; leaving an unfinished encounter forfeits the entry cost, uncollected ground loot and unbanked encounter rewards. Death returns to the refuge. Relog does not resume a map.
 - **Fixed endgame:** 16 named map tiers, procedurally generated 10–16 room layouts across three environmental styles. Safe entry room, terminal guardian before the exit, guardian + 75% ordinary foes to clear. T1 unlimited. Higher charts are consumed on entry; completion returns a same-tier chart plus one next-tier chart, unlocks the next tier (cap 16), and opens the exit. Elites can drop replacement charts. Risk influences density/difficulty and reward quantity, not item level. Three selectable risk profiles rather than craftable chart affixes in this milestone.

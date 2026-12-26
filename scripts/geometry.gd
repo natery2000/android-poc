@@ -119,3 +119,25 @@ static func batch_visuals(parent:Node3D)->void:
 		for part in group:
 			parent.remove_child(part)
 			part.queue_free()
+
+
+# Profiled metal/leather forms: rings are independently shaped to create
+# tapered silhouettes rather than the cylinders of the first prototype.
+static func profile_mesh(parent:Node3D,rings:Array,mat:Material,pos:Vector3,segments:=12,depth_scale:=1.0)->MeshInstance3D:
+	var surface:=SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in range(rings.size()-1):
+		for i in segments:
+			var a:=TAU*float(i)/segments
+			var b:=TAU*float(i+1)/segments
+			var vertices:Array[Vector3]=[
+				Vector3(cos(a)*float(rings[j].x),float(rings[j].y),sin(a)*float(rings[j].x)*depth_scale),
+				Vector3(cos(b)*float(rings[j].x),float(rings[j].y),sin(b)*float(rings[j].x)*depth_scale),
+				Vector3(cos(b)*float(rings[j+1].x),float(rings[j+1].y),sin(b)*float(rings[j+1].x)*depth_scale),
+				Vector3(cos(a)*float(rings[j+1].x),float(rings[j+1].y),sin(a)*float(rings[j+1].x)*depth_scale)]
+			for index in [0,2,1,0,3,2]:
+				var v:=vertices[index]
+				surface.set_uv(Vector2(atan2(v.z,v.x)/TAU+0.5,v.y))
+				surface.add_vertex(v)
+	surface.generate_normals()
+	return instance(parent,surface.commit(),mat,pos)
