@@ -1,4 +1,4 @@
-name: Android POC
+name: Gravenwake Android
 on:
   push:
     branches: [main]
@@ -48,7 +48,7 @@ jobs:
       - name: Upload preview
         uses: actions/upload-artifact@v4
         with:
-          name: signal-foundry-preview
+          name: gravenwake-preview
           path: build/preview.png
           if-no-files-found: error
           retention-days: 7
@@ -105,32 +105,32 @@ jobs:
           set -euo pipefail
           mkdir -p build
           godot --headless --editor --import --quit
-          godot --headless --export-debug Android build/signal-foundry.apk
-          test -s build/signal-foundry.apk
-          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose build/signal-foundry.apk
-          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging build/signal-foundry.apk | grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:)'
-          sha256sum build/signal-foundry.apk > build/signal-foundry.apk.sha256
+          godot --headless --export-debug Android build/gravenwake.apk
+          test -s build/gravenwake.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose build/gravenwake.apk
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging build/gravenwake.apk | grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:)'
+          sha256sum build/gravenwake.apk > build/gravenwake.apk.sha256
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: signal-foundry-android
+          name: gravenwake-android
           path: |
-            build/signal-foundry.apk
-            build/signal-foundry.apk.sha256
+            build/gravenwake.apk
+            build/gravenwake.apk.sha256
           if-no-files-found: error
           retention-days: 14
       - name: Export Android emulator APK
         run: |
           set -euo pipefail
-          godot --headless --export-debug "Android Emulator" build/signal-foundry-emulator.apk
-          test -s build/signal-foundry-emulator.apk
-          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose build/signal-foundry-emulator.apk
-          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging build/signal-foundry-emulator.apk | grep "native-code: 'x86_64'"
+          godot --headless --export-debug "Android Emulator" build/gravenwake-emulator.apk
+          test -s build/gravenwake-emulator.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose build/gravenwake-emulator.apk
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging build/gravenwake-emulator.apk | grep "native-code: 'x86_64'"
       - name: Upload emulator test build
         uses: actions/upload-artifact@v4
         with:
-          name: signal-foundry-emulator
-          path: build/signal-foundry-emulator.apk
+          name: gravenwake-emulator
+          path: build/gravenwake-emulator.apk
           if-no-files-found: error
           retention-days: 1
 
@@ -152,7 +152,7 @@ jobs:
       - name: Download emulator build
         uses: actions/download-artifact@v4
         with:
-          name: signal-foundry-emulator
+          name: gravenwake-emulator
           path: build
       - name: Enable KVM on the disposable hosted runner
         run: |
@@ -177,7 +177,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: signal-foundry-android-smoke
+          name: gravenwake-android-smoke
           path: build/emulator-smoke/
           if-no-files-found: warn
           retention-days: 7

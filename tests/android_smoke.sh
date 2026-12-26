@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-package=com.natery2000.signalfoundry
-apk=build/signal-foundry-emulator.apk
+package=com.natery2000.gravenwake
+apk=build/gravenwake-emulator.apk
 mkdir -p build/emulator-smoke
 
 # Capture emulator diagnostics on either success or failure.
@@ -44,8 +44,8 @@ wait_for_marker() {
   tail -n 40 build/emulator-smoke/live-log.txt >&2
   return 1
 }
-wait_for_marker SIGNAL_FOUNDRY_READY 60
-sleep 3
+wait_for_marker GRAVENWAKE_READY 60
+sleep 1
 adb shell pidof "$package"
 adb shell dumpsys activity activities > build/emulator-smoke/activities.txt
 grep -E "mResumedActivity.*$package" build/emulator-smoke/activities.txt
@@ -54,7 +54,7 @@ python3 tests/check_scene_image.py build/emulator-smoke/launch.png
 
 # The application uses a 1280x720 landscape canvas. Convert joystick coordinates
 # into the real emulator screenshot dimensions instead of hardcoding a device size.
-read -r x0 y0 x1 y1 < <(python3 - <<'PY'
+read -r x0 y0 x1 y1 sx sy gx gy < <(python3 - <<'PY'
 import struct
 with open("build/emulator-smoke/launch.png", "rb") as f:
     header = f.read(24)
@@ -64,19 +64,25 @@ assert width > height, f"Expected landscape, got {width}x{height}"
 scale = min(width / 1280, height / 720)
 left = (width - 1280 * scale) / 2
 top = (height - 720 * scale) / 2
-print(round(left + 120 * scale), round(top + 608 * scale), round(left + 178 * scale), round(top + 608 * scale))
+print(round(left + 118 * scale), round(top + 609 * scale), round(left + 150 * scale), round(top + 564 * scale), round(left + 1052 * scale), round(top + 620 * scale), round(left + 1102 * scale), round(top + 39 * scale))
 PY
 )
-adb shell input swipe "$x0" "$y0" "$x1" "$y1" 1800
-wait_for_marker SIGNAL_FOUNDRY_MOVED 20
+adb shell input tap "$sx" "$sy"
+wait_for_marker GRAVENWAKE_CAST 15
+wait_for_marker GRAVENWAKE_HIT 15
+adb shell input swipe "$x0" "$y0" "$x1" "$y1" 1000
+wait_for_marker GRAVENWAKE_MOVED 20
 sleep 2
 adb shell pidof "$package"
 adb exec-out screencap -p > build/emulator-smoke/after-touch.png
 python3 tests/check_scene_image.py build/emulator-smoke/after-touch.png
 adb logcat -d -v brief > build/emulator-smoke/live-log.txt
-if grep -E 'SceneShaderGLES3: Program linking failed|shader failed to compile|FATAL EXCEPTION.*' build/emulator-smoke/live-log.txt; then
+if grep -E 'SceneShaderGLES3: Program linking failed|shader failed to compile|FATAL EXCEPTION.*|SCRIPT ERROR:' build/emulator-smoke/live-log.txt; then
   echo "Android reported a rendering or runtime failure" >&2
   exit 1
 fi
-echo "SMOKE_OK: installed, initialized, rendered, touch movement observed"
+adb shell input tap "$gx" "$gy"
+sleep 1
+adb exec-out screencap -p > build/emulator-smoke/inventory.png
+echo "SMOKE_OK: installed, initialized, rendered, touch combat and movement observed"
 rm -f build/emulator-smoke/live-log.txt

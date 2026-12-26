@@ -1,10 +1,9 @@
-# Development guide
+# Gravenwake development guide
 
-- User's objective: a practical, ambitious Android 3D game POC with minimal additional spend and minimal repetitive AI work.
-- Godot 4.8 stable and GDScript; Compatibility renderer for broad mobile support. Do not switch engine without the user's direction.
-- Maintain a fully playable vertical slice. Keep core game rules in scripts/progress.gd and procedural world/visuals in scripts/game.gd and scripts/geometry.gd.
-- Keep third-party assets/dependencies, remote services, expensive builds, and spending out unless requested. Preserve offline gameplay.
-- Run the headless import and tests before pushing. Use GitHub Actions to do rendering verification and Android exports. Inspect summaries and failing log sections rather than repeatedly ingesting entire logs.
-- Public repository: never commit credentials, signing keys, personal information, or downloaded binaries; keep CI token read-only. Use GitHub artifacts for APKs.
-- Document design changes in README and update tests with gameplay changes. Avoid unnecessary restructuring.
-- Do not claim Android performance, signing, installation or visual quality is verified without the corresponding test result.
+- Build an original, deep isometric loot-driven ARPG for Android, using Godot 4.8 stable and GDScript. Keep the Compatibility renderer and prior tested Android pipeline. Do not use proprietary game art, text, maps, characters, or recreate a particular existing game.
+- Prioritize a playable loop, extensible data-driven mechanics, and offline gameplay; avoid external dependencies or spend unless approved.
+- Models in scripts/models own item generation, character state, talent graph, and combat formulas. The game orchestrator connects models and visuals. Keep simulation rules out of HUD drawing.
+- Define content with stable IDs, explicit RNG, versioned serialization, and tests. Expand existing models instead of starting over. Preserve player saves via migrations when changing schema.
+- Run headless import and gameplay tests before pushing. Use GitHub Actions for signed debug APK export, actual Android 10 emulator install/launch/input, and rendering verification. Inspect relevant log excerpts, not entire logs. Keep commits coherent and avoid excessive CI reruns.
+- Never commit credentials, signing keys, personal information, or binaries. GitHub artifacts are the distribution path. Do not claim device performance or hardware validation without evidence.
+- Keep README current with controls, architecture, known limitations and next milestone.

@@ -1,309 +1,421 @@
 extends Node3D
-
 const GEO = preload("res://scripts/geometry.gd")
-const Progress = preload("res://scripts/progress.gd")
-const Rover = preload("res://scripts/rover.gd")
+const WORLD = preload("res://scripts/world.gd")
+const HERO = preload("res://scripts/hero.gd")
+const ENEMY = preload("res://scripts/enemy.gd")
 const HUD = preload("res://scripts/hud.gd")
-const SAVE_PATH := "user://relay_progress.json"
-const START := Vector3(0, 0.12, 4.0)
-const SHARDS: Array[Vector3] = [
-	Vector3(-7, 0, 6), Vector3(-12, 0, 1), Vector3(-10, 0, -9),
-	Vector3(-3, 0, -12), Vector3(6, 0, -11), Vector3(12, 0, -5),
-	Vector3(12, 0, 4), Vector3(7, 0, 9), Vector3(-4, 0, 11),
-	Vector3(-6, 0, -3), Vector3(4, 0, -6), Vector3(5, 0, 3),
-]
+const CHARACTER = preload("res://scripts/models/character.gd")
+const ITEMS = preload("res://scripts/models/items.gd")
+const COMBAT = preload("res://scripts/models/combat.gd")
+const SAVE_PATH := "user://gravenwake-v1.json"
 
-var progress := Progress.new()
-var player: CharacterBody3D
+var state = CHARACTER.new()
+var rng := RandomNumberGenerator.new()
+var zone: Node3D
+var world
+var hero
+var hud
 var camera: Camera3D
-var hud: Control
-var shard_roots: Array[Node3D] = []
-var crystals: Array[Node3D] = []
-var relay_parts: Array[Node3D] = []
-var beacon: Node3D
-var beacon_light: OmniLight3D
-var clock := 0.0
+var enemies: Array = []
+var drops: Array[Dictionary] = []
+var projectiles: Array[Dictionary] = []
+var stats: Dictionary = {}
+var cooldowns: Dictionary = {}
+var hp := 100.0
+var focus := 50.0
+var tonics := 3
+var kills := 0
+var total := 0
+var gate_open := false
+var transitioning := false
 var test_mode := false
 var movement_logged := false
-var mats := {}
+var cast_logged := false
+var hit_logged := false
+var flash_material: StandardMaterial3D
+var bolt_material: StandardMaterial3D
 
 func _ready() -> void:
 	test_mode = "--test" in OS.get_cmdline_user_args()
-	_make_materials()
-	_make_environment()
-	_make_basin()
-	_make_relay()
-	_make_shards()
-	player = Rover.new()
-	player.name = "Rover"
-	player.position = START
-	add_child(player)
-	camera = Camera3D.new()
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 19.0
-	camera.near = 0.1
-	camera.far = 120.0
+	state.initialize()
+	if not test_mode:
+		state.load_from(SAVE_PATH)
+	_build_lighting()
+	camera=Camera3D.new()
+	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+	camera.size=16.5
+	camera.current=true
 	add_child(camera)
-	camera.current = true
-	_update_camera(1.0)
-	var layer := CanvasLayer.new()
+	var layer:=CanvasLayer.new()
 	add_child(layer)
-	hud = HUD.new()
+	hud=HUD.new()
+	hud.state=state
 	layer.add_child(hud)
-	hud.reset_requested.connect(_reset)
-	for pos in SHARDS:
-		hud.map_nodes.append(Vector2(pos.x, pos.z))
-	_load()
-	_refresh()
-	if progress.complete():
-		hud.hint = "Relay online. Expedition complete!"
-	if OS.is_debug_build() and not test_mode:
-		print("SIGNAL_FOUNDRY_READY")
+	hud.ability_requested.connect(_cast)
+	hud.inventory_action.connect(_inventory_action)
+	hud.talent_requested.connect(_allocate)
+	hud.restart_requested.connect(_restart)
+	flash_material=GEO.material(Color("#d5bd8c"),0.8)
+	bolt_material=GEO.material(Color("#ef9d53"),1.5)
+	_build_zone()
+	if OS.is_debug_build():
+		print("GRAVENWAKE_READY")
 
-func _make_materials() -> void:
-	mats = {
-		"sand": GEO.material(Color("#647e7c")),
-		"rim": GEO.material(Color("#263b47")),
-		"rock": GEO.material(Color("#354d58")),
-		"rock_light": GEO.material(Color("#466169")),
-		"track": GEO.material(Color("#435d62")),
-		"metal": GEO.material(Color("#263f49"), 0, 0.45),
-		"silver": GEO.material(Color("#9aaeb0"), 0, 0.45),
-		"amber": GEO.material(Color("#f4b46e"), 0.7),
-		"teal": GEO.material(Color("#56eed1"), 1.0),
-		"crystal": GEO.material(Color("#35cca8"), 0.55, 0.25),
-		"bright": GEO.material(Color("#bcffed"), 0.65, 0.15),
-		"black": GEO.material(Color("#14252e")),
-	}
+func _build_lighting() -> void:
+	var ambient:=WorldEnvironment.new()
+	var environment:=Environment.new()
+	environment.background_mode=Environment.BG_COLOR
+	environment.background_color=Color("#121b22")
+	environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color=Color("#bec8ce")
+	environment.ambient_light_energy=0.78
+	ambient.environment=environment
+	add_child(ambient)
+	var light:=DirectionalLight3D.new()
+	light.rotation_degrees=Vector3(-58,-32,0)
+	light.light_color=Color("#ffe5c3")
+	light.light_energy=1.12
+	light.shadow_enabled=true
+	light.directional_shadow_max_distance=42
+	add_child(light)
+	var fill:=DirectionalLight3D.new()
+	fill.rotation_degrees=Vector3(-32,146,0)
+	fill.light_color=Color("#9fb6d7")
+	fill.light_energy=0.38
+	add_child(fill)
 
-func _make_environment() -> void:
-	var world := WorldEnvironment.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#112431")
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#cee5ed")
-	env.ambient_light_energy = 0.73
-	world.environment = env
-	add_child(world)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52, -35, 0)
-	sun.light_color = Color("#fff0cc")
-	sun.light_energy = 1.18
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 50
-	add_child(sun)
+func _build_zone() -> void:
+	if is_instance_valid(zone):
+		remove_child(zone)
+		zone.queue_free()
+	enemies.clear()
+	drops.clear()
+	projectiles.clear()
+	cooldowns.clear()
+	gate_open=false
+	kills=0
+	rng.seed=state.run_seed+state.depth*17027+state.xp
+	zone=Node3D.new()
+	add_child(zone)
+	world=WORLD.new()
+	zone.add_child(world)
+	world.build(state.run_seed,state.depth)
+	hero=HERO.new()
+	hero.position=WORLD.START
+	zone.add_child(hero)
+	for spawn in world.spawn_plan:
+		var enemy=ENEMY.new()
+		enemy.configure(spawn.kind,state.depth)
+		enemy.position=spawn.pos
+		zone.add_child(enemy)
+		enemies.append(enemy)
+	total=enemies.size()
+	stats=state.stats()
+	hp=stats.max_health
+	focus=stats.max_focus
+	hero.move_speed=stats.move_speed
+	tonics=3
+	hud.modal=""
+	hud.steer=Vector2.ZERO
+	hud.held.clear()
+	hud.messages.clear()
+	hud.note("Clear the ruins and open the descent.")
+	hud.note("Depth %d — The Broken Court" % state.depth)
+	_camera_follow(1.0)
+	transitioning=false
+	_refresh_hud()
 
-func _make_basin() -> void:
-	# Mobile-friendly original geometry, authored procedurally with a fixed seed.
-	GEO.box(self, Vector3(72, 0.65, 65), mats.rim, Vector3(0, -0.72, 0))
-	GEO.box(self, Vector3(32, 0.45, 29), mats.sand, Vector3(0, -0.225, 0), true)
-	# Four low retaining walls contain the rover.
-	for z in [-14.3, 14.3]:
-		GEO.box(self, Vector3(32, 0.68, 0.65), mats.rock, Vector3(0, 0.34, z), true)
-		GEO.box(self, Vector3(32, 0.10, 0.18), mats.silver, Vector3(0, 0.72, z))
-	for x in [-15.8, 15.8]:
-		GEO.box(self, Vector3(0.65, 0.68, 29), mats.rock, Vector3(x, 0.34, 0), true)
-		GEO.box(self, Vector3(0.18, 0.10, 29), mats.silver, Vector3(x, 0.72, 0))
-	# Paths guide the rover back to the illuminated construction pad.
-	for i in range(-3, 4):
-		if i != 0:
-			GEO.box(self, Vector3(3.2, 0.035, 2.55), mats.track, Vector3(0, 0.023, i * 3.7))
-			GEO.box(self, Vector3(2.55, 0.035, 3.2), mats.track, Vector3(i * 4.5, 0.023, 0))
-	for side in [-1, 1]:
-		for i in range(-3, 4):
-			GEO.box(self, Vector3(0.12, 0.042, 0.55), mats.silver, Vector3(side * 1.45, 0.03, i * 3.7))
-			GEO.box(self, Vector3(0.55, 0.042, 0.12), mats.silver, Vector3(i * 4.5, 0.03, side * 1.45))
-	# Sculpted rock silhouettes outside the wall.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 420115
-	for i in 30:
-		var angle := TAU * float(i) / 30.0 + rng.randf_range(-0.06, 0.06)
-		var position_on_rim := Vector3(cos(angle) * rng.randf_range(18.4, 23.0), 0, sin(angle) * rng.randf_range(16.8, 22.0))
-		var height := rng.randf_range(1.1, 4.3)
-		var boulder := GEO.cylinder(self, rng.randf_range(0.9, 2.8), height, mats.rock if i % 2 == 0 else mats.rock_light, position_on_rim + Vector3(0, height / 2.0 - 0.15, 0), 5, rng.randf_range(0.5, 1.1))
-		boulder.rotation.y = angle
-		boulder.rotation.z = rng.randf_range(-0.20, 0.20)
-	# Scattered equipment creates landmarks and physical obstacles without blocking shards.
-	for pos in [Vector3(-12.8, 0, 9.8), Vector3(11.4, 0, 11.4), Vector3(-13.0, 0, -11.5), Vector3(11.1, 0, -11.7)]:
-		GEO.box(self, Vector3(1.45, 0.85, 1.25), mats.metal, pos + Vector3(0, 0.42, 0), true)
-		GEO.box(self, Vector3(1.5, 0.14, 1.3), mats.silver, pos + Vector3(0, 0.91, 0))
-		GEO.box(self, Vector3(0.4, 0.10, 1.05), mats.amber, pos + Vector3(0, 1.02, 0))
-		GEO.cylinder(self, 0.08, 1.45, mats.metal, pos + Vector3(0.55, 1.1, 0.48))
-		GEO.sphere(self, 0.13, mats.teal, pos + Vector3(0.55, 1.8, 0.48))
+func _camera_follow(weight:float) -> void:
+	var target:Vector3=hero.global_position+Vector3(0,0,-1.6)
+	camera.position=camera.position.lerp(target+Vector3(0,17,14),weight)
+	camera.look_at(Vector3(camera.position.x,camera.position.y-17,camera.position.z-14),Vector3.UP)
 
-func _ring(parent: Node3D, center: Vector3, radius: float, thickness: float, material_ref: Material) -> MeshInstance3D:
-	var shape := TorusMesh.new()
-	shape.inner_radius = radius - thickness
-	shape.outer_radius = radius
-	shape.rings = 28
-	shape.ring_segments = 6
-	return GEO.instance(parent, shape, material_ref, center)
+func _process(delta:float) -> void:
+	if is_instance_valid(hero):
+		_camera_follow(1.0-exp(-delta*8.0))
+		_refresh_hud()
 
-func _make_relay() -> void:
-	GEO.cylinder(self, 2.52, 0.18, mats.metal, Vector3(0, 0.09, 0), 8)
-	GEO.cylinder(self, 2.25, 0.08, mats.track, Vector3(0, 0.205, 0), 8)
-	_ring(self, Vector3(0, 0.255, 0), 2.2, 0.12, mats.amber)
-	for i in 8:
-		var a := TAU * i / 8.0
-		var point := Vector3(cos(a) * 2.40, 0.19, sin(a) * 2.40)
-		GEO.box(self, Vector3(0.3, 0.16, 0.26), mats.amber, point)
-	# Keep the actual tower to the north of the pad so the rover can traverse it.
-	var base := Node3D.new()
-	base.position = Vector3(0, 0.27, -0.65)
-	add_child(base)
-	GEO.cylinder(base, 0.80, 0.22, mats.black, Vector3(0, 0.11, 0), 8)
-	GEO.cylinder(base, 0.45, 0.21, mats.silver, Vector3(0, 0.32, 0), 8)
-	beacon = Node3D.new()
-	beacon.position = Vector3(0, 0.83, 0)
-	base.add_child(beacon)
-	GEO.sphere(beacon, 0.20, mats.amber, Vector3.ZERO)
-	var stage_one := Node3D.new()
-	base.add_child(stage_one)
-	GEO.cylinder(stage_one, 0.52, 0.80, mats.silver, Vector3(0, 0.62, 0), 8, 0.38)
-	for x in [-0.57, 0.57]:
-		GEO.box(stage_one, Vector3(0.25, 0.66, 0.50), mats.metal, Vector3(x, 0.49, 0))
-		GEO.box(stage_one, Vector3(0.10, 0.45, 0.40), mats.teal, Vector3(x, 0.50, -0.26))
-	relay_parts.append(stage_one)
-	var stage_two := Node3D.new()
-	base.add_child(stage_two)
-	GEO.cylinder(stage_two, 0.19, 1.75, mats.metal, Vector3(0, 1.55, 0), 8, 0.12)
-	GEO.cylinder(stage_two, 0.35, 0.18, mats.silver, Vector3(0, 1.76, 0), 8)
-	for sign_value in [-1, 1]:
-		GEO.box(stage_two, Vector3(0.85, 0.15, 0.50), mats.silver, Vector3(0.55 * sign_value, 1.50, 0))
-		GEO.box(stage_two, Vector3(0.73, 0.06, 0.42), mats.teal, Vector3(0.55 * sign_value, 1.62, 0))
-	relay_parts.append(stage_two)
-	var stage_three := Node3D.new()
-	base.add_child(stage_three)
-	GEO.cylinder(stage_three, 0.13, 0.44, mats.silver, Vector3(0, 2.50, 0), 8)
-	GEO.sphere(stage_three, 0.31, mats.teal, Vector3(0, 2.83, 0))
-	var antenna := _ring(stage_three, Vector3(0, 2.80, 0), 0.79, 0.09, mats.silver)
-	antenna.rotation.x = PI * 0.5
-	var array_two := _ring(stage_three, Vector3(0, 2.80, 0), 0.72, 0.065, mats.teal)
-	array_two.rotation.z = PI * 0.5
-	beacon_light = OmniLight3D.new()
-	beacon_light.position.y = 2.85
-	beacon_light.light_color = Color("#6bffd4")
-	beacon_light.omni_range = 4.0
-	beacon_light.light_energy = 1.4
-	stage_three.add_child(beacon_light)
-	relay_parts.append(stage_three)
-
-func _make_shards() -> void:
-	for i in SHARDS.size():
-		var holder := Node3D.new()
-		holder.position = SHARDS[i]
-		add_child(holder)
-		shard_roots.append(holder)
-		GEO.cylinder(holder, 0.59, 0.11, mats.rock, Vector3(0, 0.06, 0), 6)
-		_ring(holder, Vector3(0, 0.15, 0), 0.54, 0.065, mats.teal)
-		var crystal := Node3D.new()
-		crystal.position.y = 0.82
-		holder.add_child(crystal)
-		GEO.cylinder(crystal, 0.27, 0.54, mats.crystal, Vector3.ZERO, 5, 0.27)
-		GEO.cylinder(crystal, 0.27, 0.41, mats.bright, Vector3(0, 0.475, 0), 5, 0.0)
-		var bottom := GEO.cylinder(crystal, 0.27, 0.31, mats.crystal, Vector3(0, -0.425, 0), 5, 0.0)
-		bottom.rotation.x = PI
-		crystals.append(crystal)
-
-func _process(delta: float) -> void:
-	clock += delta
-	for i in crystals.size():
-		if shard_roots[i].visible:
-			crystals[i].position.y = 0.85 + sin(clock * 2.4 + i) * 0.12
-			crystals[i].rotation.y = clock * 1.5 + i
-	beacon.position.y = 0.75 + sin(clock * 2.0) * 0.12
-	beacon.rotation.y = clock
-	_update_camera(delta)
-	hud.map_player = Vector2(player.position.x, player.position.z)
-	if OS.is_debug_build() and not test_mode and not movement_logged and _flat_distance(player.position, START) > 0.75:
-		movement_logged = true
-		print("SIGNAL_FOUNDRY_MOVED")
-
-func _physics_process(_delta: float) -> void:
-	if not is_instance_valid(player):
+func _physics_process(delta:float) -> void:
+	if not is_instance_valid(hero) or transitioning:
 		return
-	var keys := Vector2.ZERO
-	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT):
-		keys.x -= 1
-	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
-		keys.x += 1
-	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
-		keys.y -= 1
-	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):
-		keys.y += 1
-	var controller := Vector2.ZERO
-	var pads := Input.get_connected_joypads()
+	if hud.modal!="" or hp<=0:
+		hero.move_input=Vector2.ZERO
+		return
+	var direction:=Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): direction.x-=1
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT): direction.x+=1
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP): direction.y-=1
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN): direction.y+=1
+	var pads:=Input.get_connected_joypads()
 	if not pads.is_empty():
-		controller = Vector2(Input.get_joy_axis(pads[0], JOY_AXIS_LEFT_X), Input.get_joy_axis(pads[0], JOY_AXIS_LEFT_Y))
-		if controller.length() < 0.16:
-			controller = Vector2.ZERO
-	player.move_input = (keys + controller + hud.steer).limit_length()
-	if hud.confirm_panel.visible:
-		player.move_input = Vector2.ZERO
+		var pad:=pads[0]
+		var stick:=Vector2(Input.get_joy_axis(pad,JOY_AXIS_LEFT_X),Input.get_joy_axis(pad,JOY_AXIS_LEFT_Y))
+		if stick.length()>0.17: direction+=stick
+	hero.move_input=(direction+hud.steer).limit_length()
+	if not movement_logged and _distance(hero.position,WORLD.START)>0.75:
+		movement_logged=true
+		if OS.is_debug_build(): print("GRAVENWAKE_MOVED")
+	for id in cooldowns:
+		cooldowns[id]=maxf(0,float(cooldowns[id])-delta)
+	focus=minf(stats.max_focus,focus+delta*6.0)
+	for id in COMBAT.SKILLS:
+		var key:int={"arc":KEY_1,"lance":KEY_2,"dash":KEY_SPACE,"tonic":KEY_Q}[id]
+		if hud.is_held(id) or Input.is_physical_key_pressed(key):
+			_cast(id)
+	_update_projectiles(delta)
+	_update_enemies(delta)
+	_update_drops(delta)
+	if gate_open and _distance(hero.position,WORLD.GATE)<1.9 and hp>0:
+		transitioning=true
+		call_deferred("_advance")
+
+func _distance(a:Vector3,b:Vector3) -> float:
+	return Vector2(a.x-b.x,a.z-b.z).length()
+
+func _nearest(radius:float) -> Variant:
+	var best:Variant=null
+	var limit:=radius
+	for enemy in enemies:
+		var distance:=_distance(hero.position,enemy.position)
+		if enemy.active and distance<limit:
+			best=enemy
+			limit=distance
+	return best
+
+func _flat_dir(a:Vector3,b:Vector3) -> Vector3:
+	return Vector3(b.x-a.x,0,b.z-a.z).normalized()
+
+func _cast(id:String) -> void:
+	if not COMBAT.SKILLS.has(id) or transitioning or hp<=0 or hud.modal!="":
 		return
-	_check_interactions()
+	var skill:Dictionary=COMBAT.SKILLS[id]
+	if float(cooldowns.get(id,0))>0 or focus<float(skill.cost):
+		return
+	if id=="tonic" and (tonics<=0 or hp>=stats.max_health-0.1):
+		return
+	focus-=float(skill.cost)
+	cooldowns[id]=COMBAT.cooldown(id,stats)
+	var direction:Vector3=hero.aim
+	var target=_nearest(float(skill.range))
+	if target!=null:
+		direction=_flat_dir(hero.position,target.position)
+	if id=="arc":
+		hero.strike(direction)
+		_pulse(hero.position,3.1,Color("#e8d3a6"))
+		for enemy in enemies.duplicate():
+			if _distance(hero.position,enemy.position)<=float(skill.range):
+				var heading:=_flat_dir(hero.position,enemy.position)
+				if direction.dot(heading)>-0.1:
+					_hit(enemy,id)
+	elif id=="lance":
+		hero.strike(direction)
+		var node:=Node3D.new()
+		zone.add_child(node)
+		node.position=hero.position+Vector3(0,0.85,0)+direction*0.65
+		GEO.sphere(node,0.20,bolt_material,Vector3.ZERO)
+		var tail:=GEO.box(node,Vector3(0.13,0.13,0.82),bolt_material,Vector3(0,0,0.38))
+		node.rotation.y=atan2(-direction.x,-direction.z)
+		tail.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		projectiles.append({"node":node,"direction":direction,"remaining":1.25})
+	elif id=="dash":
+		if hero.move_input.length()>0.15:
+			direction=Vector3(hero.move_input.x,0,hero.move_input.y).normalized()
+		hero.begin_dash(direction)
+		_pulse(hero.position,1.55,Color("#83d8cd"))
+		for enemy in enemies.duplicate():
+			if _distance(hero.position,enemy.position)<2.1:
+				_hit(enemy,id)
+	else:
+		tonics-=1
+		hp=minf(stats.max_health,hp+stats.max_health*0.45)
+		_pulse(hero.position,1.8,Color("#83d8cd"))
+	if not cast_logged:
+		cast_logged=true
+		if OS.is_debug_build(): print("GRAVENWAKE_CAST")
 
-func _update_camera(delta: float) -> void:
-	var target := Vector3(clampf(player.position.x * 0.68, -8.0, 8.0), 0, clampf(player.position.z * 0.74, -7.0, 7.0))
-	var desired := target + Vector3(0, 19, 17)
-	var weight := 1.0 - exp(-delta * 6.0)
-	camera.position = desired if clock == 0.0 else camera.position.lerp(desired, weight)
-	camera.look_at(camera.position - Vector3(0, 19, 17), Vector3.UP)
+func _update_projectiles(delta:float) -> void:
+	for i in range(projectiles.size()-1,-1,-1):
+		var p:Dictionary=projectiles[i]
+		var node:Node3D=p.node
+		node.position+=p.direction*17.0*delta
+		p.remaining=float(p.remaining)-delta
+		var consumed:=false
+		for enemy in enemies.duplicate():
+			if _distance(node.position,enemy.position)<0.9:
+				_hit(enemy,"lance")
+				consumed=true
+				break
+		if consumed or p.remaining<=0 or absf(node.position.x)>WORLD.HALF_X or absf(node.position.z)>WORLD.HALF_Z:
+			node.queue_free()
+			projectiles.remove_at(i)
 
-func _flat_distance(a: Vector3, b: Vector3) -> float:
-	return Vector2(a.x - b.x, a.z - b.z).length()
+func _update_enemies(delta:float) -> void:
+	for enemy in enemies.duplicate():
+		if hp<=0: break
+		var separation:=Vector3.ZERO
+		for other in enemies:
+			if other==enemy: continue
+			var dist:=_distance(enemy.position,other.position)
+			if dist<1.2 and dist>0.02:
+				separation+=_flat_dir(other.position,enemy.position)*(1.2-dist)
+		var strike:Dictionary=enemy.tick(delta,hero.position,separation)
+		if not strike.is_empty() and hero.dash_time<=0 and _distance(hero.position,strike.position)<float(strike.radius):
+			_damage_player(float(strike.damage))
+			_pulse(strike.position,float(strike.radius),Color("#e47759"))
 
-func _check_interactions() -> void:
-	for i in SHARDS.size():
-		if not progress.collected(i) and _flat_distance(player.position, SHARDS[i]) < 1.22:
-			if progress.collect(i):
-				hud.hint = "Shard recovered. Return to the relay." if progress.cargo == Progress.CAPACITY else "Shard recovered. Keep exploring."
-				hud.flash = 1.6
-				_refresh()
-				_save()
-			elif progress.cargo == Progress.CAPACITY:
-				hud.hint = "Cargo full. Return to the amber relay pad."
-	if _flat_distance(player.position, Vector3.ZERO) < 2.2 and progress.cargo > 0:
-		var prior_stage := progress.stage()
-		var delivered_now := progress.deposit()
-		hud.hint = "Delivered %d shard%s." % [delivered_now, "" if delivered_now == 1 else "s"]
-		if progress.complete():
-			hud.hint = "All shards delivered. RELAY ONLINE!"
-		elif progress.stage() > prior_stage:
-			hud.hint = "Relay upgraded. Recover more shards."
-		hud.flash = 2.2
-		_refresh()
+func _damage_player(amount:float) -> void:
+	hp=maxf(0,hp-COMBAT.mitigate(amount,stats.armor))
+	hud.hit_flash=0.65
+	if hp<=0:
+		hero.move_input=Vector2.ZERO
+		hud.held.clear()
+		hud.modal="death"
 		_save()
 
-func _refresh() -> void:
-	for i in shard_roots.size():
-		shard_roots[i].visible = not progress.collected(i)
-	for i in relay_parts.size():
-		relay_parts[i].visible = i < progress.stage()
-	beacon.visible = progress.stage() < 3
-	beacon_light.visible = progress.complete()
-	hud.cargo = progress.cargo
-	hud.delivered = progress.delivered
-	hud.stages = progress.stage()
-	hud.map_mask = progress.collected_mask
-
-func _reset() -> void:
-	progress.reset()
-	player.position = START
-	player.velocity = Vector3.ZERO
-	hud.hint = "New expedition. Collect glowing shards."
-	_refresh()
+func _hit(enemy,id:String) -> void:
+	if not is_instance_valid(enemy) or not enemy.active: return
+	var result:=COMBAT.outgoing(id,stats,rng)
+	var died:bool=enemy.damage(result.amount)
+	_float_text(enemy.position+Vector3(0,2.1,0),str(roundi(result.amount)),Color("#ffd29c") if result.critical else Color("#dddcd4"))
+	if not hit_logged:
+		hit_logged=true
+		if OS.is_debug_build(): print("GRAVENWAKE_HIT")
+	if not died: return
+	kills+=1
+	var position:Vector3=enemy.position
+	var boss:bool=enemy.kind=="guardian"
+	var levels:int=state.award_xp(enemy.reward+state.depth-1)
+	state.dust+=2 if boss else 1
+	if levels>0:
+		_recalculate(true)
+		hud.note("Level %d — talent point earned" % state.level)
+	if kills%4==0:
+		tonics=mini(3,tonics+1)
+	if boss or kills==1 or rng.randf()<0.65:
+		var rarity: int=2 if boss else (1 if kills==1 else -1)
+		_spawn_drop(ITEMS.roll(rng,state.depth,rarity),position)
+	enemies.erase(enemy)
+	enemy.queue_free()
+	if enemies.is_empty():
+		gate_open=true
+		world.unlock_gate()
+		hud.note("The gate is open. Descend to the next depth.")
 	_save()
 
-func _save() -> void:
-	if test_mode:
-		return
-	if not progress.save_to(SAVE_PATH):
-		push_warning("Unable to save expedition.")
+func _spawn_drop(item:Dictionary,position:Vector3) -> void:
+	var node:=Node3D.new()
+	zone.add_child(node)
+	node.position=Vector3(position.x,0.20,position.z)
+	var color:Color=ITEMS.COLORS[int(item.rarity)]
+	var mat:=GEO.material(color,0.78)
+	var crystal:=GEO.box(node,Vector3(0.38,0.38,0.38),mat,Vector3(0,0.3,0))
+	crystal.rotation_degrees=Vector3(45,45,25)
+	GEO.cylinder(node,0.035,1.6,mat,Vector3(0,0.78,0),6)
+	drops.append({"node":node,"item":item,"crystal":crystal})
 
-func _load() -> void:
-	if test_mode or not FileAccess.file_exists(SAVE_PATH):
-		return
-	if not progress.load_from(SAVE_PATH):
-		push_warning("Corrupt expedition save ignored.")
+func _update_drops(delta:float) -> void:
+	for i in range(drops.size()-1,-1,-1):
+		var drop:Dictionary=drops[i]
+		drop.crystal.rotation.y+=delta*1.4
+		if _distance(hero.position,drop.node.position)<1.85 and state.pickup(drop.item):
+			hud.note("Acquired: "+str(drop.item.name))
+			drop.node.queue_free()
+			drops.remove_at(i)
+			_save()
+			if OS.is_debug_build(): print("GRAVENWAKE_LOOT")
+
+func _pulse(position:Vector3,radius:float,color:Color) -> void:
+	var ring:=TorusMesh.new()
+	ring.inner_radius=radius*0.88
+	ring.outer_radius=radius
+	ring.rings=32
+	ring.ring_segments=6
+	var fx:=GEO.instance(zone,ring,GEO.material(color,0.9),Vector3(position.x,0.15,position.z))
+	fx.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fx.scale=Vector3(0.4,1,0.4)
+	var tween:=fx.create_tween()
+	tween.tween_property(fx,"scale",Vector3.ONE,0.17)
+	tween.tween_interval(0.06)
+	tween.tween_callback(fx.queue_free)
+
+func _float_text(position:Vector3,value:String,color:Color) -> void:
+	var label:=Label3D.new()
+	label.text=value
+	label.font_size=48
+	label.pixel_size=0.011
+	label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	label.modulate=color
+	label.outline_size=8
+	label.position=position
+	zone.add_child(label)
+	var tween:=label.create_tween().set_parallel(true)
+	tween.tween_property(label,"position",position+Vector3(0,0.9,0),0.55)
+	tween.tween_property(label,"modulate:a",0.0,0.55)
+	tween.chain().tween_callback(label.queue_free)
+
+func _recalculate(heal:bool=false) -> void:
+	var old_hp:float=stats.get("max_health",100)
+	var old_focus:float=stats.get("max_focus",50)
+	stats=state.stats()
+	hero.move_speed=stats.move_speed
+	hp=clampf(hp+maxf(0,float(stats.max_health)-old_hp),0,stats.max_health)
+	focus=clampf(focus+maxf(0,float(stats.max_focus)-old_focus),0,stats.max_focus)
+	if heal:
+		hp=stats.max_health
+		focus=stats.max_focus
+
+func _inventory_action(action:String,index:int) -> void:
+	var result:=false
+	match action:
+		"equip": result=state.equip(index)
+		"salvage": result=state.salvage(index)
+		"temper": result=state.temper(index,rng)
+	if result:
+		_recalculate()
+		_save()
+		hud.note("Equipment updated" if action=="equip" else ("Item salvaged" if action=="salvage" else "Item tempered"))
+	else:
+		hud.note("Action unavailable")
+
+func _allocate(id:String) -> void:
+	if state.allocate(id):
+		_recalculate()
+		_save()
+		hud.note("Talent unlocked")
+
+func _advance() -> void:
+	state.depth+=1
+	_save()
+	_build_zone()
+
+func _restart() -> void:
+	if hp<=0 and not transitioning:
+		transitioning=true
+		call_deferred("_build_zone")
+
+func _save() -> void:
+	if not test_mode:
+		if not state.save_to(SAVE_PATH):
+			push_warning("Could not save character")
+
+func _refresh_hud() -> void:
+	hud.health=hp
+	hud.max_health=stats.max_health
+	hud.focus=focus
+	hud.max_focus=stats.max_focus
+	hud.tonics=tonics
+	hud.total=total
+	hud.alive=enemies.size()
+	hud.cooldowns=cooldowns
+	hud.gate_open=gate_open
+	hud.minimap_player=Vector2(hero.position.x,hero.position.z)
+	hud.minimap_enemies.clear()
+	hud.minimap_loot.clear()
+	for enemy in enemies:
+		hud.minimap_enemies.append(Vector2(enemy.position.x,enemy.position.z))
+	for drop in drops:
+		hud.minimap_loot.append(Vector2(drop.node.position.x,drop.node.position.z))
+	var target=_nearest(8.5)
+	hud.target_name="" if target==null else target.label_name
+	hud.target_ratio=0.0 if target==null else target.hp/target.max_hp
+	hud.target_boss=target!=null and target.kind=="guardian"
