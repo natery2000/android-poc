@@ -236,6 +236,7 @@ func _build_zone() -> void:
 		state.maps_migrated=false
 		_save()
 	hud.map_tiles=world.tiles
+	hud.map_outline=world.geometry
 	hud.map_gate=Vector2(world.gate_pos.x,world.gate_pos.z)
 	hud.zone_name=world.zone_name
 	hud.required=world.required_kills
@@ -493,17 +494,14 @@ func _update_projectiles(delta:float)->void:
 		var before:=node.position
 		if p.roaming:
 			# Smooth, seeded wavering and reflect on map edges, rather than
-			# recreating straight shots. Shared per-cast target cooldown.
+			# recreating straight shots. Shared, permanent per-cast hit ledger.
 			p.phase+=delta*4.0
 			p.direction=Vector3(p.direction).rotated(Vector3.UP,sin(float(p.phase))*delta*1.7).normalized()
 		var motion:Vector3=p.direction*float(p.plan.velocity)*delta
 		var next:=before+motion
 		var blocked:bool=not world.line_open(before,next)
 		if blocked and p.roaming:
-			var x_ok:bool=world.line_open(before,before+Vector3(motion.x,0,0))
-			var z_ok:bool=world.line_open(before,before+Vector3(0,0,motion.z))
-			if not x_ok or (x_ok and z_ok): p.direction.x=-p.direction.x
-			if not z_ok or (x_ok and z_ok): p.direction.z=-p.direction.z
+			p.direction=world.projectile_reflect(before,motion)
 			next=before+Vector3(p.direction)*float(p.plan.velocity)*delta
 			if not world.line_open(before,next): next=before
 			blocked=false
@@ -519,9 +517,7 @@ func _update_projectiles(delta:float)->void:
 			for enemy in enemies:
 				if not enemy.active: continue
 				var eid:int=enemy.get_instance_id()
-				if p.roaming:
-					if float(p.seen.get(eid,-1.0))>combat_clock: continue
-				elif p.seen.has(eid): continue
+				if p.seen.has(eid): continue
 				var point:=Vector2(enemy.position.x,enemy.position.z)
 				var distance:=point.distance_to(a)
 				# Cheap distance rejection BEFORE line tests.
@@ -530,15 +526,12 @@ func _update_projectiles(delta:float)->void:
 					first=enemy; first_distance=distance
 			if first!=null:
 				var at:Vector3=first.position
-				p.seen[first.get_instance_id()]=combat_clock+0.65 if p.roaming else true
+				p.seen[first.get_instance_id()]=true
 				_hit_plan(first,p.plan,float(p.factor))
 				if int(p.pierce)>0:
 					p.pierce-=1
 				elif int(p.chain)>0:
-					var target_seen:Dictionary={}
-					for eid in p.seen:
-						if not p.roaming or float(p.seen[eid])>combat_clock: target_seen[eid]=true
-					var target=_chain_target(at,5.5,target_seen)
+					var target=_chain_target(at,5.5,p.seen)
 					if target==null: consumed=true
 					else:
 						p.chain-=1
@@ -794,7 +787,10 @@ func _event_pack(at:Vector3,count:int,kind:String,stage:int,risky:=false)->void:
 	for i in count:
 		var p:=at+away*3.55+lateral*(float(i)-float(count-1)*0.5)*1.05
 		var typ:String=["stalker","warden","caster","brute"][i%4]
-		if kind=="fault" and stage==3 and i==0: typ="guardian"
+		if kind=="fault":
+			typ=["burrowling","shellback","spitter","burrowling"][i%4]
+			if stage==3 and i==0: typ="guardian"
+		p=world.safe_spawn(p,at)
 		_spawn_encounter(typ,p,risk,i==0 and typ!="guardian",kind,state.map_tier,"gravefault" if typ=="guardian" else "")
 
 func _update_loom(delta:float)->void:
@@ -833,7 +829,7 @@ func _update_fault(delta:float)->void:
 		fault_timer=1.0
 		world.show_fault(fault_stage-1)
 		_pulse(at,3.0,Color("#8fc278"))
-		hud.note("Gravefault %d/3 — the buried host rises." % fault_stage)
+		hud.note("Gravefault %d/3 — the burrow opens." % fault_stage)
 		if OS.is_debug_build(): print("GRAVENWAKE_GRAVEFAULT ",fault_stage)
 
 func _exalt_skill(id:String)->void:
@@ -870,6 +866,7 @@ func _start_oath_wave(stage:int)->void:
 	var warning_mat:=GEO.material(Color("#d98152"),0.6)
 	for i in oath_remaining:
 		var at:=center+away*3.7+lateral*(float(i)-float(oath_remaining-1)*0.5)*1.25
+		at=world.safe_spawn(at,center)
 		at.y=0.10
 		oath_spawns.append(at)
 		var ring:=TorusMesh.new()
@@ -964,7 +961,7 @@ func _kill_encounter(enemy)->void:
 						if OS.is_debug_build(): print("GRAVENWAKE_GRAVEFAULT_VICTORY")
 				else:
 					world.show_fault(fault_stage)
-					hud.note("Fault has moved. Follow the green marker.")
+					hud.note("Follow the opening crack to the adjacent nest.")
 		"oath":
 			oath_remaining=maxi(0,oath_remaining-1)
 			if oath_remaining==0:
@@ -1298,6 +1295,9 @@ func _refresh_hud() -> void:
 	hud.map_loom=Vector2(world.layout.loom_pos.x,world.layout.loom_pos.z) if world.layout.has("loom_pos") and not loom_done else Vector2(INF,INF)
 	var fault_positions:Array=world.layout.get("fault_positions",[])
 	hud.map_fault=Vector2(INF,INF)
+	hud.map_fault_paths.clear()
+	for i in world.fault_channels.size():
+		if world.fault_channels[i].visible: hud.map_fault_paths.append(world.layout.fault_paths[i])
 	if not fault_positions.is_empty() and not fault_done:
 		var at:Vector3=fault_positions[clampi(fault_stage-int(fault_remaining>0 or fault_timer>0),0,fault_positions.size()-1)]
 		hud.map_fault=Vector2(at.x,at.z)

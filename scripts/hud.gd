@@ -53,6 +53,8 @@ var bulk_rarity:=-1
 var salvage_item_id:=""
 var route_selection:=0
 var map_tiles:Dictionary={}
+var map_outline:=PackedVector2Array()
+var map_fault_paths:Array=[]
 var seen_tiles:Dictionary={}
 var map_gate:=Vector2(0,-17)
 var zone_name:="The Broken Court"
@@ -497,9 +499,21 @@ func _minimap(center:Vector2)->void:
 	if map_tiles.is_empty():
 		draw_rect(Rect2(center-Vector2(56,51),Vector2(112,102)),Color("#37424b"),false,1.5)
 	else:
+		if not map_outline.is_empty():
+			var outline:=PackedVector2Array()
+			for at in map_outline: outline.append(center+at*world_scale)
+			draw_colored_polygon(outline,Color("#36322b"))
+			outline.append(outline[0])
+			draw_polyline(outline,Color("#766d5b"),1.5,true)
 		for tile in map_tiles:
 			var point:=center+Vector2(tile.x,tile.y)*scale
-			draw_rect(Rect2(point-Vector2.ONE*scale*0.46,Vector2.ONE*scale*0.92),Color("#9d9277") if seen_tiles.has(tile) or in_hideout else Color("#36322b"))
+			if map_outline.is_empty():
+				draw_rect(Rect2(point-Vector2.ONE*scale*0.46,Vector2.ONE*scale*0.92),Color("#9d9277") if seen_tiles.has(tile) or in_hideout else Color("#36322b"))
+			elif seen_tiles.has(tile): draw_circle(point,scale*0.47,Color("#9d9277"))
+	for path in map_fault_paths:
+		var points:=PackedVector2Array()
+		for at in path: points.append(center+Vector2(at.x,at.z)*world_scale)
+		if points.size()>1: draw_polyline(points,Color("#97c684"),2.0,true)
 	for p in minimap_enemies: draw_circle(center+p*world_scale,2.2,RED)
 	for p in minimap_loot: draw_circle(center+p*world_scale,2.6,GOLD)
 	draw_circle(center+map_gate*world_scale,4,TEAL if gate_open or in_hideout else MUTED)
@@ -809,10 +823,10 @@ func _draw_skills()->void:
 		elif not eligible: _text("—",rect.position+Vector2(249,17),13,MUTED)
 		if linked_here: draw_rect(rect,GOLD,false,2)
 		if eligible and (linked_here or linked.size()<cap): ui_targets.append({"rect":rect,"action":"support","value":support.id})
-	_fit_text("Fourth link: clear T16, mastery 8, two Binding Pages.",Vector2(rx,y+438),12,420,MUTED)
-	_text("Pages %d / 2" % state.sigil_pages,Vector2(rx,y+457),12,GOLD)
+	_fit_text("Fourth link: clear T16, mastery 8, defeat Threadless twice.",Vector2(rx,y+438),12,360,MUTED)
+	_text("Binding Pages from Threadless: %d / 2" % state.sigil_pages,Vector2(rx,y+457),12,GOLD)
 	if state.exalted_skill!="":
-		_fit_text("Bound: "+COMBAT.SKILLS[state.exalted_skill].name,Vector2(rx+115,y+457),12,250,TEAL)
+		_fit_text("Bound: "+COMBAT.SKILLS[state.exalted_skill].name,Vector2(rx+260,y+457),12,250,TEAL)
 	else:
 		_button(Rect2(rx+366,y+427,194,36),"BIND FOURTH LINK","exalt_choose",null,in_hideout and state.can_exalt(skill))
 

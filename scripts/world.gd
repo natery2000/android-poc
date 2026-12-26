@@ -15,6 +15,10 @@ var hideout_mode:=false
 var hunt_markers:Array[Node3D]=[]
 var event_markers:Dictionary={}
 var fault_markers:Array[Node3D]=[]
+var fault_channels:Array[Node3D]=[]
+var geometry:=PackedVector2Array()
+var interior_tiles:Dictionary={}
+var wall_segments:Array[Dictionary]=[]
 const MAPS=preload("res://scripts/models/maps.gd")
 var gate_label: Label3D
 var gate_material: StandardMaterial3D
@@ -29,18 +33,89 @@ var zone_name:="The Broken Court"
 var risk:Dictionary=DUNGEONS.route_def(0)
 var required_kills:=18
 
+func point_open(at:Vector3)->bool:
+	if geometry.is_empty(): return tiles.is_empty() or tiles.has(DUNGEONS.tile_at(at))
+	if interior_tiles.has(DUNGEONS.tile_at(at)): return true
+	return Geometry2D.is_point_in_polygon(Vector2(at.x,at.z),geometry)
+
 func line_open(a:Vector3,b:Vector3)->bool:
-	return DUNGEONS.line_open(tiles,a,b)
+	if geometry.is_empty(): return DUNGEONS.line_open(tiles,a,b)
+	var count:=maxi(1,ceili(Vector2(a.x-b.x,a.z-b.z).length()/0.40))
+	for i in range(count+1):
+		if not point_open(a.lerp(b,float(i)/count)): return false
+	return true
+
+func projectile_reflect(at:Vector3,motion:Vector3)->Vector3:
+	if geometry.is_empty():
+		var direction:=motion.normalized()
+		var x_ok:=line_open(at,at+Vector3(motion.x,0,0))
+		var z_ok:=line_open(at,at+Vector3(0,0,motion.z))
+		if not x_ok or (x_ok and z_ok): direction.x=-direction.x
+		if not z_ok or (x_ok and z_ok): direction.z=-direction.z
+		return direction
+	var start:=Vector2(at.x,at.z)
+	var end:=start+Vector2(motion.x,motion.z)
+	var closest:=INF
+	var normal:=Vector2.ZERO
+	for segment in wall_segments:
+		var hit=Geometry2D.segment_intersects_segment(start,end,segment.a,segment.b)
+		if hit==null: continue
+		var dist:=start.distance_squared_to(hit)
+		if dist<closest:
+			closest=dist;normal=Vector2(segment.b-segment.a).normalized().orthogonal()
+	var d:=Vector2(motion.x,motion.z).normalized()
+	if normal==Vector2.ZERO: d=-d
+	else: d=d.bounce(normal)
+	return Vector3(d.x,0,d.y)
+
+func safe_spawn(at:Vector3,center:Vector3)->Vector3:
+	# Preserve directional warning positions as far as possible, while ensuring
+	# the enemy capsule has clearance from the real contour.
+	if geometry.is_empty(): return at
+	for attempt in 9:
+		var clear:=point_open(at)
+		for dir in [Vector3.RIGHT,Vector3.LEFT,Vector3.FORWARD,Vector3.BACK]:
+			if not point_open(at+dir*0.72): clear=false
+		if clear: return at
+		at=at.lerp(center,0.13)
+	return center
+
+func room_center(room:Vector2i)->Vector3:
+	if arena_mode or hideout_mode: return Vector3.ZERO
+	if layout.has("room_centers"):
+		var p:Vector2=layout.room_centers[room]
+		return Vector3(p.x,0.15,p.y)
+	return DUNGEONS.world_pos(DUNGEONS.center(room))
+
+func _nav_cell(at:Vector3)->Vector2i:
+	var cell:=DUNGEONS.tile_at(at)
+	if tiles.has(cell): return cell
+	var best:=cell
+	var dist:=INF
+	for dx in range(-2,3):
+		for dz in range(-2,3):
+			var next:=cell+Vector2i(dx,dz)
+			if not tiles.has(next): continue
+			var p:=DUNGEONS.world_pos(next)
+			var distance:=at.distance_squared_to(p)
+			if distance<dist and line_open(at,p): best=next;dist=distance
+	return best
 
 func path_heading(a:Vector3,b:Vector3)->Vector3:
 	if line_open(a,b): return Vector3(b.x-a.x,0,b.z-a.z).normalized()
 	if navigation==null: return Vector3.ZERO
-	var from:=DUNGEONS.tile_at(a)
-	var to:=DUNGEONS.tile_at(b)
+	var from:=_nav_cell(a)
+	var to:=_nav_cell(b)
 	if not tiles.has(from) or not tiles.has(to): return Vector3.ZERO
 	var path:=navigation.get_id_path(from,to)
 	if path.size()<2: return Vector3.ZERO
-	var waypoint:=DUNGEONS.world_pos(path[1])
+	# Pick the farthest nearby visible waypoint; no stair-stepping in a
+	# diagonal corridor. Keep a tight navigation raster only for fallback.
+	var waypoint:=DUNGEONS.world_pos(path[0])
+	for i in range(1,mini(5,path.size())):
+		var point:=DUNGEONS.world_pos(path[i])
+		if not line_open(a,point): break
+		waypoint=point
 	return Vector3(waypoint.x-a.x,0,waypoint.z-a.z).normalized()
 
 func build(seed_value: int, depth: int, route:int=0, expedition:int=0) -> void:
@@ -353,6 +428,8 @@ func _build_dungeon(seed_value:int,depth:int,route:int,expedition:int)->void:
 
 func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 	tiles=layout.tiles
+	geometry=layout.get("geometry",PackedVector2Array())
+	interior_tiles=layout.get("interior_tiles",{})
 	navigation=DUNGEONS.navigation(tiles)
 	start_pos=layout.start
 	gate_pos=layout.gate
@@ -389,67 +466,71 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 	var collision:=StaticBody3D.new()
 	add_child(collision)
 	_collider(collision,Vector3(64,0.5,64),Vector3(0,-0.26,0))
-	var floor_shape:=BoxMesh.new()
-	floor_shape.size=Vector3(2.0,0.12,2.0)
-	var paving:=MultiMesh.new()
-	paving.transform_format=MultiMesh.TRANSFORM_3D
-	paving.use_colors=true
-	paving.mesh=floor_shape
-	paving.instance_count=tiles.size()
-	var idx:=0
-	for tile in tiles:
-		var pos:=DUNGEONS.world_pos(tile)
-		pos.y=-0.065
-		paving.set_instance_transform(idx,Transform3D(Basis.IDENTITY,pos))
-		var tone:=0.94+0.06*sin(float(tile.x)*0.32+float(tile.y)*0.24)
-		# Continuous ground under the masonry, without a checkerboard of navigation cells.
-		paving.set_instance_color(idx,Color(tone,tone,tone))
-		idx+=1
-	var surface:=MultiMeshInstance3D.new()
-	surface.multimesh=paving
-	var floor_mat:StandardMaterial3D=mats.earth
-	floor_mat.vertex_color_use_as_albedo=true
-	surface.material_override=floor_mat
-	surface.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(surface)
+	if not geometry.is_empty():
+		_build_polygon_floor(collision)
+	else:
+		var floor_shape:=BoxMesh.new()
+		floor_shape.size=Vector3(2.0,0.12,2.0)
+		var paving:=MultiMesh.new()
+		paving.transform_format=MultiMesh.TRANSFORM_3D
+		paving.use_colors=true
+		paving.mesh=floor_shape
+		paving.instance_count=tiles.size()
+		var idx:=0
+		for tile in tiles:
+			var pos:=DUNGEONS.world_pos(tile)
+			pos.y=-0.065
+			paving.set_instance_transform(idx,Transform3D(Basis.IDENTITY,pos))
+			var tone:=0.94+0.06*sin(float(tile.x)*0.32+float(tile.y)*0.24)
+			# Continuous ground under the masonry, without a checkerboard of navigation cells.
+			paving.set_instance_color(idx,Color(tone,tone,tone))
+			idx+=1
+		var surface:=MultiMeshInstance3D.new()
+		surface.multimesh=paving
+		var floor_mat:StandardMaterial3D=mats.earth
+		floor_mat.vertex_color_use_as_albedo=true
+		surface.material_override=floor_mat
+		surface.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(surface)
+		# Boundaries are merged along each grid line. Walls never overlap entrances.
+		for axis in 2:
+			for side in [-1,1]:
+				for line in range(-14,15):
+					var start:=-100
+					for along in range(-14,16):
+						var tile:=Vector2i(along,line) if axis==0 else Vector2i(line,along)
+						var step:=Vector2i(0,side) if axis==0 else Vector2i(side,0)
+						var edge:bool=along<=14 and tiles.has(tile) and not tiles.has(tile+step)
+						if edge and start==-100: start=along
+						if not edge and start!=-100:
+							var length:=float(along-start)*DUNGEONS.TILE
+							var center_line:float=(float(start+along-1)*0.5)*DUNGEONS.TILE
+							var crossing:=float(line)*DUNGEONS.TILE+float(side)*1.17
+							# Low foreground walls retain collision but never obscure the hero.
+							var height:=0.48 if axis==0 and side==1 else (1.22 if axis==1 else 1.68)
+							if layout.biome.id in ["fen","frost"]: height*=0.70
+							var pos:=Vector3(center_line,height/2,crossing) if axis==0 else Vector3(crossing,height/2,center_line)
+							var size:=Vector3(length+0.24,height,0.50) if axis==0 else Vector3(0.50,height,length+0.24)
+							GEO.box(self,size,mats.stone,pos)
+							var cap:=Vector3(size.x+0.08,0.15,size.z+0.10)
+							GEO.box(self,cap,mats.edge,pos+Vector3(0,height/2+0.05,0))
+							# Long walls no longer look like single unbroken bars.
+							for j in range(1,int(along-start)+1):
+								var at:=pos+(Vector3((j-(along-start)*0.5-0.5)*2.0,0,0) if axis==0 else Vector3(0,0,(j-(along-start)*0.5-0.5)*2.0))
+								var seam_size:=Vector3(0.075,height*0.84,0.55) if axis==0 else Vector3(0.55,height*0.84,0.075)
+								GEO.box(self,seam_size,mats.dark,at)
+								if j%3==1 and height>1: GEO.box(self,Vector3(0.69,height*1.13,0.74),mats.dark,at+Vector3(0,0.08,0))
+							_collider(collision,Vector3(size.x,2.3,size.z),Vector3(pos.x,1.15,pos.z))
+							start=-100
 	_dress_floor(rng,floor)
-	# Boundaries are merged along each grid line. Walls never overlap entrances.
-	for axis in 2:
-		for side in [-1,1]:
-			for line in range(-14,15):
-				var start:=-100
-				for along in range(-14,16):
-					var tile:=Vector2i(along,line) if axis==0 else Vector2i(line,along)
-					var step:=Vector2i(0,side) if axis==0 else Vector2i(side,0)
-					var edge:bool=along<=14 and tiles.has(tile) and not tiles.has(tile+step)
-					if edge and start==-100: start=along
-					if not edge and start!=-100:
-						var length:=float(along-start)*DUNGEONS.TILE
-						var center_line:float=(float(start+along-1)*0.5)*DUNGEONS.TILE
-						var crossing:=float(line)*DUNGEONS.TILE+float(side)*1.17
-						# Low foreground walls retain collision but never obscure the hero.
-						var height:=0.48 if axis==0 and side==1 else (1.22 if axis==1 else 1.68)
-						if layout.biome.id in ["fen","frost"]: height*=0.70
-						var pos:=Vector3(center_line,height/2,crossing) if axis==0 else Vector3(crossing,height/2,center_line)
-						var size:=Vector3(length+0.24,height,0.50) if axis==0 else Vector3(0.50,height,length+0.24)
-						GEO.box(self,size,mats.stone,pos)
-						var cap:=Vector3(size.x+0.08,0.15,size.z+0.10)
-						GEO.box(self,cap,mats.edge,pos+Vector3(0,height/2+0.05,0))
-						# Long walls no longer look like single unbroken bars.
-						for j in range(1,int(along-start)+1):
-							var at:=pos+(Vector3((j-(along-start)*0.5-0.5)*2.0,0,0) if axis==0 else Vector3(0,0,(j-(along-start)*0.5-0.5)*2.0))
-							var seam_size:=Vector3(0.075,height*0.84,0.55) if axis==0 else Vector3(0.55,height*0.84,0.075)
-							GEO.box(self,seam_size,mats.dark,at)
-							if j%3==1 and height>1: GEO.box(self,Vector3(0.69,height*1.13,0.74),mats.dark,at+Vector3(0,0.08,0))
-						_collider(collision,Vector3(size.x,2.3,size.z),Vector3(pos.x,1.15,pos.z))
-						start=-100
 	# Room-specific silhouettes, all props clear of enemy spawn and corridor paths.
 	for room in layout.rooms:
-		var center:=Vector3.ZERO if arena_mode or hideout_mode else DUNGEONS.world_pos(DUNGEONS.center(room))
+		var center:=room_center(room)
 		for offset in [Vector3(-3.6,0,-3.6),Vector3(3.6,0,3.6)]:
 			var at:Vector3=center+offset
 			at.y=0
-			if not tiles.has(DUNGEONS.tile_at(at)): at=center+offset*0.78; at.y=0
+			if not point_open(at): at=center+offset*0.78; at.y=0
+			if not point_open(at): continue
 			match layout.biome.id:
 				"ossuary":
 					GEO.box(self,Vector3(0.86,0.45,1.30),mats.dark,at+Vector3(0,0.22,0))
@@ -477,6 +558,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 		# Four lights maximum (other rooms use emissive markers).
 		var marker:=center+Vector3(3.6,0,-3.6)
 		marker.y=0
+		if not point_open(marker): marker=center+Vector3(2.9,0,-2.9)
 		if room==DUNGEONS.START_ROOM or room==layout.boss_room: _torch(marker)
 		else:
 			GEO.cylinder(self,0.19,0.9,mats.iron,marker+Vector3(0,0.45,0),6)
@@ -487,13 +569,13 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 		exit_barrier=StaticBody3D.new()
 		add_child(exit_barrier)
 		exit_barrier.position=layout.exit_lock
-		var across_x:bool=layout.exit_dir.y!=0
-		var dims:=Vector3(5.9,2.4,0.34) if across_x else Vector3(0.34,2.4,5.9)
-		_collider(exit_barrier,dims,Vector3(0,1.05,0))
+		var direction:=Vector2(layout.exit_dir).normalized()
+		exit_barrier.rotation.y=atan2(direction.x,direction.y)
+		_collider(exit_barrier,Vector3(5.9,2.4,0.34),Vector3(0,1.05,0))
 		for i in 7:
 			var offset:=(float(i)-3.0)*0.82
-			GEO.box(exit_barrier,Vector3(0.17,2.3,0.17),mats.iron,Vector3(offset,1.12,0) if across_x else Vector3(0,1.12,offset))
-		GEO.box(exit_barrier,Vector3(5.9,0.18,0.22) if across_x else Vector3(0.22,0.18,5.9),mats.bronze,Vector3(0,1.15,0))
+			GEO.box(exit_barrier,Vector3(0.17,2.3,0.17),mats.iron,Vector3(offset,1.12,0))
+		GEO.box(exit_barrier,Vector3(5.9,0.18,0.22),mats.bronze,Vector3(0,1.15,0))
 		if layout.has("oath_pos"):
 			oath_marker=Node3D.new()
 			add_child(oath_marker)
@@ -538,8 +620,51 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 			var mark:=_event_marker("GRAVEFAULT",at,Color("#86bc70"),false)
 			fault_markers.append(mark)
 			mark.visible=fault_markers.size()==1
+		for path in layout.get("fault_paths",[]):
+			fault_channels.append(_build_fault_channel(path))
+			fault_channels[-1].hide()
 
 	GEO.batch_visuals(self)
+
+# A continuous polygon is rendered and collides at its real angled edges:
+# navigation cells are no longer visible masonry or collision geometry.
+func _build_polygon_floor(collision:StaticBody3D)->void:
+	var triangles:=Geometry2D.triangulate_polygon(geometry)
+	var surface:=SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index in triangles:
+		var point:=geometry[index]
+		surface.set_normal(Vector3.UP)
+		surface.set_uv(point*0.25)
+		surface.add_vertex(Vector3(point.x,-0.008,point.y))
+	var ground:StandardMaterial3D=mats.earth
+	ground.cull_mode=BaseMaterial3D.CULL_DISABLED
+	var mesh:=GEO.instance(self,surface.commit(),ground,Vector3.ZERO)
+	mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in geometry.size():
+		var a:=geometry[i];var b:=geometry[(i+1)%geometry.size()]
+		var length:=a.distance_to(b)
+		if length<0.075: continue
+		wall_segments.append({"a":a,"b":b})
+		var mid:=(a+b)*0.5
+		var tangent:=(b-a).normalized()
+		var outward:=tangent.orthogonal()
+		if Geometry2D.is_point_in_polygon(mid+outward*0.18,geometry): outward=-outward
+		var height:=0.48 if outward.y>0.35 else (1.65 if outward.y<-0.35 else 1.18)
+		if layout.biome.id in ["fen","frost"]: height*=0.70
+		var p:=mid+outward*0.13
+		var angle:=atan2(-tangent.y,tangent.x)
+		var wall:=GEO.box(self,Vector3(length+0.20,height,0.36),mats.stone,Vector3(p.x,height/2,p.y))
+		wall.rotation.y=angle
+		var cap:=GEO.box(self,Vector3(length+0.21,0.12,0.43),mats.edge,Vector3(p.x,height+0.04,p.y))
+		cap.rotation.y=angle
+		var joint:=GEO.cylinder(self,0.22,height*0.95,mats.dark,Vector3(a.x,height*0.475,a.y),7)
+		joint.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var shape:=BoxShape3D.new()
+		shape.size=Vector3(length+0.28,2.3,0.40)
+		var coll:=CollisionShape3D.new();coll.shape=shape
+		coll.position=Vector3(p.x,1.15,p.y);coll.rotation.y=angle
+		collision.add_child(coll)
 
 # MultiMesh slate beds use irregular hand-shaped stones, not the
 # two-metre navigation squares. Different terrain families share few batches.
@@ -575,11 +700,11 @@ func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
 			var at:=Vector3(x+w/2.0,0.014,z+h/2.0)
 			var yaw:=rng.randf_range(-turn,turn)
 			var b:=Basis(Vector3.UP,yaw).scaled(Vector3(w*0.95,rng.randf_range(0.47,0.95),h*0.92))
-			if rng.randf()<coverage and tiles.has(DUNGEONS.tile_at(at)):
+			if rng.randf()<coverage and point_open(at):
 				var fits:=true
 				for dx in [-0.51,0.51]:
 					for dz in [-0.51,0.51]:
-						if not tiles.has(DUNGEONS.tile_at(at+b*Vector3(dx,0,dz))): fits=false
+						if not point_open(at+b*Vector3(dx,0,dz)): fits=false
 				if fits:
 					transforms.append(Transform3D(b,at))
 					colors.append(palette.lightened(rng.randf_range(0.00,0.16)) if biome!="forge" else palette.darkened(rng.randf_range(0.02,0.15)))
@@ -603,10 +728,10 @@ func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
 		var puddle_mat:=GEO.material(Color("#344c40") if biome=="fen" else Color("#8ba1b2"),0,0.23)
 		puddle_mat.roughness=0.29 if biome=="fen" else 0.57
 		for room in layout.rooms:
-			var center:=Vector3.ZERO if arena_mode else DUNGEONS.world_pos(DUNGEONS.center(room))
+			var center:=room_center(room)
 			for j in 4:
 				var at:=center+Vector3(rng.randf_range(-3.1,3.1),-0.003,rng.randf_range(-3.1,3.1))
-				if not tiles.has(DUNGEONS.tile_at(at)): continue
+				if not point_open(at): continue
 				var patch:=GEO.cylinder(self,rng.randf_range(0.5,0.93),0.026,puddle_mat,at,9)
 				patch.scale=Vector3(rng.randf_range(0.7,1.15),1.0,rng.randf_range(0.60,1.05))
 				patch.rotation.y=rng.randf_range(0,TAU)
@@ -646,13 +771,36 @@ func _event_marker(title:String,at:Vector3,color:Color,loom:bool)->Node3D:
 	label.billboard=BaseMaterial3D.BILLBOARD_ENABLED; label.modulate=color.lightened(0.25)
 	return node
 
+func _build_fault_channel(path:PackedVector3Array)->Node3D:
+	var node:=Node3D.new();add_child(node)
+	var dark:=GEO.material(Color("#262c20"))
+	var glow:=GEO.material(Color("#8bb75d"),0.55)
+	for i in range(path.size()-1):
+		var a:=path[i];var b:=path[i+1]
+		var length:=a.distance_to(b)
+		if length<0.02: continue
+		var at:=(a+b)*0.5
+		var angle:=atan2(-(b.z-a.z),b.x-a.x)
+		var crack:=GEO.box(node,Vector3(length+0.045,0.016,0.31),dark,Vector3(at.x,0.066,at.z))
+		crack.rotation.y=angle;crack.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var vein:=GEO.box(node,Vector3(length+0.04,0.018,0.095),glow,Vector3(at.x,0.078,at.z))
+		vein.rotation.y=angle;vein.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if i%5==2:
+			var branch:=GEO.box(node,Vector3(0.60,0.015,0.062),glow,at+Vector3(0,0.042,0))
+			branch.rotation.y=angle+(0.85 if i%2==0 else -0.85)
+			branch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	GEO.batch_visuals(node)
+	return node
+
 func show_fault(index:int)->void:
 	for i in fault_markers.size(): fault_markers[i].visible=i==index
+	for i in fault_channels.size(): fault_channels[i].visible=i<index
 
 func finish_event(kind:String)->void:
 	if kind=="loom" and event_markers.has("loom"): event_markers.loom.visible=false
 	if kind=="fault":
 		for node in fault_markers: node.visible=false
+		for node in fault_channels: node.visible=false
 
 func _collider(body:StaticBody3D,extent:Vector3,pos:Vector3)->void:
 	var shape:=BoxShape3D.new()

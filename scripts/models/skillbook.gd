@@ -12,7 +12,7 @@ const ACTIVE:=[
 	{"id":"cinder","level":5,"short":"PYRE","desc":"Fire pulse around the caster."},
 	{"id":"fault","level":3,"short":"FAULT","desc":"Piercing ground fissure; up to 8 foes."},
 	{"id":"censer","level":4,"short":"VIGIL","desc":"Targeted field; 3 pulses over 1.3s."},
-	{"id":"stormglass","level":2,"short":"GLASS","desc":"Roaming storm motes ricochet off walls."},
+	{"id":"stormglass","level":2,"short":"GLASS","desc":"Ricocheting motes; one hit per foe per cast."},
 ]
 const SUPPORTS:=[
 	{"id":"weight","name":"Weight","level":1,"desc":"+25% more, +20% cost","more":0.25,"cost":1.2},

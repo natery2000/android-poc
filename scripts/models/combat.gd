@@ -13,7 +13,7 @@ const SKILLS := {
 	"cinder":{"name":"Pyre Circle","cost":13.0,"cooldown":1.3,"multiplier":1.35,"range":4.3,"tags":["spell","area"],"mix":{"fire":1.0},"power":0.65,"spell":2.0,"ailment":0.70},
 	"fault":{"name":"Faultline","cost":10.0,"cooldown":1.05,"multiplier":1.35,"range":9.0,"tags":["attack","area","wave"],"mix":{"physical":1.0},"power":1.0,"spell":0.0,"ailment":0.25},
 	"censer":{"name":"Censer’s Vigil","cost":17.0,"cooldown":2.30,"multiplier":0.68,"range":8.5,"tags":["spell","area","field"],"mix":{"fire":0.7,"void":0.3},"power":0.55,"spell":1.8,"ailment":0.30,"flat_effectiveness":0.65},
-	"stormglass":{"name":"Stormglass","cost":9.0,"cooldown":0.78,"multiplier":0.74,"range":16.0,"tags":["spell","projectile","roaming","duration"],"mix":{"storm":1.0},"power":0.35,"spell":1.65,"ailment":0.25,"flat_effectiveness":0.65,"count":3,"velocity":9.0,"duration":2.4},
+	"stormglass":{"name":"Stormglass","cost":9.0,"cooldown":1.05,"multiplier":0.54,"range":16.0,"tags":["spell","projectile","roaming","duration"],"mix":{"storm":1.0},"power":0.35,"spell":1.65,"ailment":0.25,"flat_effectiveness":0.65,"count":3,"velocity":4.8,"duration":2.1},
 	"tonic":{"name":"Restorative","cost":0.0,"cooldown":3.0,"multiplier":0.0,"range":0.0,"tags":["utility"],"mix":{},"power":0.0,"spell":0.0,"ailment":0.0},
 }
 static func cooldown(id:String,stats:Dictionary)->float:

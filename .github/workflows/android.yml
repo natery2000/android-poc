@@ -57,6 +57,8 @@ jobs:
           test -s build/preview-talents.png
           test -s build/preview-salvage.png
           test -s build/preview-dungeon.png
+          test -s build/preview-gravefault.png
+          test -s build/preview-gravefault-trail.png
           test -s build/preview-maps.png
           test -s build/preview-bell.png
           test -s build/preview-warning.png
@@ -84,6 +86,8 @@ jobs:
             build/preview-talents.png
             build/preview-salvage.png
             build/preview-dungeon.png
+            build/preview-gravefault.png
+            build/preview-gravefault-trail.png
             build/preview-maps.png
             build/preview-bell.png
             build/preview-warning.png

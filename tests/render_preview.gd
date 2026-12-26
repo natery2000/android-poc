@@ -103,6 +103,34 @@ func _render() -> void:
 	if not await _capture("res://build/preview-dungeon.png"):
 		quit(1)
 		return
+	# A real Gravefault clear reveals the next linked nest, not a random marker.
+	scene.set_physics_process(false)
+	for enemy in scene.enemies:
+		enemy.active=false
+		enemy.hide()
+	scene.hero.position=scene.world.layout.fault_positions[0]
+	scene._update_fault(0.01)
+	scene._update_fault(1.01)
+	for enemy in scene.enemies.duplicate():
+		if enemy.encounter=="fault": scene._kill(enemy)
+	var path:PackedVector3Array=scene.world.layout.fault_paths[0]
+	scene.hero.position=path[path.size()/2]+Vector3(0,0.15,0)
+	scene._camera_follow(1.0)
+	scene._refresh_hud()
+	if not await _capture("res://build/preview-gravefault-trail.png"):
+		quit(1)
+		return
+	scene.hero.position=scene.world.layout.fault_positions[1]
+	scene._update_fault(0.01)
+	scene._update_fault(1.01)
+	scene._camera_follow(1.0)
+	scene._refresh_hud()
+	if not await _capture("res://build/preview-gravefault.png"):
+		quit(1)
+		return
+	for enemy in scene.enemies.duplicate():
+		if enemy.encounter=="fault": scene._kill(enemy)
+	scene.set_physics_process(true)
 	# Cleared bell room example; no game save or production test override.
 	scene.hero.position=scene.world.layout.oath_pos
 	for enemy in scene.enemies:

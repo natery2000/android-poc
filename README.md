@@ -2,6 +2,14 @@
 
 An offline isometric loot-driven ARPG in Godot 4.8, with original world, terminology, assets and mechanics. The Signal Foundry prototype is preserved in `archive/signal-foundry-poc`.
 
+## Hotfix 1.0.1
+
+- Stormglass: base velocity 4.8 (was 9), 2.1s life (was 2.4), 1.05s cooldown (was 0.78), 0.54 damage multiplier (was 0.74). Each cast hits an individual enemy at most once across every mote, bounce and chain. Existing speed, lifetime, count and damage scaling remains.
+- Gravefault: a three-site chain of actual adjacent rooms connected with lit, snaking floor fissures that appear as each nest is cleared. Burrowlings, Shellbacks, Rot Spitters and the multi-segment Rootburrow Wyrm replace humanoid packs; the guardian alternates bite and aimed void pools.
+- Maps: staggered ruins, curving passages and splayed chambers use continuous polygon floor and collision edges, rather than a visible orthogonal tile grid. The navigation raster is internal; projectile reflection uses the actual contour. The initial T1 introductory layout retains its predictable entry lane. Invalid geometry falls back to a safe connected layout.
+- Skillbook identifies Binding Pages as the drops from The Threadless, not pagination. Minimap shows the true floor contour and revealed Gravefault veins.
+- Android version code 9; save schema and permanent signing identity unchanged.
+
 ## Release 1.0 — Sepulchral Loom
 
 - **World and presentation:** six environmental families (ossuary, cloister, forge, fen, sanctuary, frost), five actual room footprints, irregular slate/stone paving, earth, rubble, masonry, altered room silhouettes, sculpted procedural character and enemy geometry, visible caster weapons, and a perspective camera with a lower viewing angle. Compact original blackened-metal HUD and serif headings; no imported game artwork. Keep the mobile Compatibility renderer and shared navigation grid.

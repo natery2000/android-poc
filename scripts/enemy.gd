@@ -46,6 +46,12 @@ func configure(type: String,depth: int,risk:Dictionary={},is_elite:bool=false,st
 	var factor:=1.0+0.20*(depth-1)
 	if type=="caster":
 		label_name="Hollow Seer"; max_hp=27*factor; attack_damage=14*factor; speed=2.0; reward=11; reach=6.5; attack_radius=1.65; tint=Color("#514457")
+	elif type=="burrowling":
+		label_name="Grave Burrowling"; max_hp=30*factor; attack_damage=10*factor; speed=3.25; reward=8; reach=1.6; attack_radius=1.4; tint=Color("#675b35")
+	elif type=="shellback":
+		label_name="Tomb Shellback"; max_hp=65*factor; attack_damage=17*factor; speed=1.75; reward=12; reach=2.1; attack_radius=2.1; tint=Color("#53604a")
+	elif type=="spitter":
+		label_name="Rot Spitter"; max_hp=28*factor; attack_damage=12*factor; speed=2.2; reward=10; reach=6.0; attack_radius=1.7; tint=Color("#69784b")
 	elif type=="guardian":
 		label_name="The Gatebound"; max_hp=145*factor; attack_damage=22*factor; speed=1.9; reward=35; reach=3.2; attack_radius=2.9; tint=Color("#665947")
 	elif type=="warden":
@@ -66,7 +72,13 @@ func configure(type: String,depth: int,risk:Dictionary={},is_elite:bool=false,st
 		attack_type="void"
 		defenses={"armor":10.0*factor,"fire_res":0.15,"frost_res":0.15,"storm_res":0.15,"void_res":0.25,"block":0.10,"evasion":maxf(0,depth-1)}
 
-	if kind=="warden":
+	if kind=="shellback":
+		defenses.armor=12*factor
+		defenses.block=0.12
+	elif kind=="spitter":
+		attack_type="void"
+		defenses.void_res=0.30
+	elif kind=="warden":
 		defenses.armor=13*factor
 		defenses.block=0.16
 	elif kind=="brute":
@@ -90,7 +102,7 @@ func configure(type: String,depth: int,risk:Dictionary={},is_elite:bool=false,st
 			"threadless":
 				label_name="The Threadless"; max_hp*=4.6; attack_damage*=1.1; tint=Color("#796394"); attack_type="void"; defenses.void_res=0.32; defenses.block=0.05
 			"gravefault":
-				label_name="Buried Sentinel"; max_hp*=1.35; attack_damage*=0.95; tint=Color("#57694a"); attack_type="physical"
+				label_name="The Rootburrow Wyrm"; max_hp*=1.35; attack_damage*=0.95; tint=Color("#57694a"); attack_type="physical"; speed=2.25
 			"forge":
 				label_name="The Furnace Castellan"; max_hp*=1.32; tint=Color("#824d39"); attack_type="fire"; defenses.fire_res=0.38
 		if boss_style!="": reach=6.0; trigger_dist=12
@@ -114,9 +126,9 @@ func _ready() -> void:
 	var shape:=CapsuleShape3D.new()
 	var scale_factor:=1.8 if boss_style=="hart" else (1.5 if kind=="guardian" else (1.16 if elite or kind=="brute" else 1.0)) # apex silhouette
 	shape.radius=0.45*scale_factor
-	shape.height=1.5*scale_factor
+	shape.height=(1.0 if is_creature() else 1.5)*scale_factor
 	bounds.shape=shape
-	bounds.position.y=0.76*scale_factor
+	bounds.position.y=(0.51 if is_creature() else 0.76)*scale_factor
 	add_child(bounds)
 	visual=Node3D.new()
 	visual.scale=Vector3.ONE*scale_factor
@@ -126,69 +138,72 @@ func _ready() -> void:
 	var bone:=GEO.material(Color("#a99b85"))
 	var iron:=GEO.material(Color("#68645d"),0,0.3)
 	var glow:=GEO.material(Color("#d97b49"),0.36)
-	# Ragged mail and fabric, narrow silhouettes, recessed eyes and real weapons.
-	GEO.profile_mesh(visual,[Vector2(0.32 if kind=="caster" else 0.26,0),Vector2(0.26,0.15),Vector2(0.23,0.32),Vector2(0.36 if kind=="brute" else 0.31,0.55),Vector2(0.21,0.73),Vector2(0,0.76)],body,Vector3(0,0.62,0),12,0.75)
-	GEO.box(visual,Vector3(0.48,0.10,0.43),dark,Vector3(0,0.67,0))
-	GEO.cylinder(visual,0.20,0.32,bone,Vector3(0,1.48,0),7,0.16)
-	GEO.box(visual,Vector3(0.31,0.075,0.06),dark,Vector3(0,1.51,-0.193))
-	GEO.box(visual,Vector3(0.19,0.10,0.12),bone,Vector3(0,1.33,-0.09))
-	GEO.profile_mesh(visual,[Vector2(0.25,0),Vector2(0.24,0.17),Vector2(0.14,0.30),Vector2(0,0.36)],dark,Vector3(0,1.55,0.03),12,0.85)
-	GEO.cloth_panel(visual,body,Vector3(0,0.80,0.23),0.62,0.99,0.22)
-	for side in [-1.0,1.0]:
-		GEO.sphere(visual,0.032,glow,Vector3(side*0.086,1.51,-0.232))
-		GEO.cylinder(visual,0.10,0.62,dark,Vector3(side*0.16,0.34,0),7,0.13)
-		GEO.box(visual,Vector3(0.21,0.17,0.31),iron,Vector3(side*0.16,0.13,-0.04))
-		var arm:=GEO.cylinder(visual,0.095,0.58,body,Vector3(side*0.40,0.97,-0.02),6,0.14)
-		arm.rotation.z=side*0.21
-		GEO.box(visual,Vector3(0.20,0.14,0.30),iron,Vector3(side*0.33,1.23,0))
-	if kind=="caster":
-		GEO.profile_mesh(visual,[Vector2(0.42,0),Vector2(0.31,0.37),Vector2(0.23,0.64)],body,Vector3(0,0.16,0),12,0.78)
-		GEO.cylinder(visual,0.038,1.77,dark,Vector3(0.50,0.91,-0.08),7)
-		GEO.cylinder(visual,0.15,0.27,GEO.material(Color("#9f91b5"),0.65),Vector3(0.50,1.83,-0.08),5,0.02)
-	elif kind in ["guardian","warden","brute"]:
-		GEO.box(visual,Vector3(0.72,0.13,0.52),iron,Vector3(0,1.23,0.04))
-		GEO.box(visual,Vector3(0.12,0.08,1.1),iron,Vector3(0.50,0.85,-0.43))
-		GEO.box(visual,Vector3(0.36,0.09,0.08),iron,Vector3(0.50,0.85,0))
-		GEO.box(visual,Vector3(0.50,0.65,0.15),body,Vector3(-0.46,0.89,-0.16)).rotation.y=0.20
-	elif kind=="marksman":
-		var bow:=GEO.cylinder(visual,0.06,1.35,dark,Vector3(0.46,0.90,-0.10),6)
-		bow.rotation.z=0.20
-		GEO.box(visual,Vector3(0.06,0.06,0.72),bone,Vector3(0.46,0.91,-0.28))
+	if is_creature():
+		_build_creature(body,dark,bone)
 	else:
-		GEO.box(visual,Vector3(0.095,0.06,0.63),iron,Vector3(0.46,0.82,-0.36))
-		GEO.box(visual,Vector3(0.24,0.07,0.08),dark,Vector3(0.46,0.82,-0.06))
-	if boss_style in ["bellkeeper","threadless"]:
-		var bronze:=GEO.material(Color("#b49150"),0.1,0.48)
-		GEO.cylinder(visual,0.27,0.16,bronze,Vector3(0,1.78,0),8)
-		for i in 6:
-			var angle:=TAU*float(i)/6
-			GEO.box(visual,Vector3(0.08,0.30,0.08),bronze,Vector3(cos(angle)*0.24,1.94,sin(angle)*0.24))
-		GEO.cloth_panel(visual,GEO.material(Color("#62414a")),Vector3(0,0.87,0.31),0.78,1.20,0.25)
-	if boss_style in ["hart","quarry"]:
-		var ivory:=GEO.material(Color("#c7c9bf"))
-		var ice:=GEO.material(Color("#9bdcf2"),0.5)
-		GEO.box(visual,Vector3(0.28,0.18,0.12),ivory,Vector3(0,1.58,-0.21))
-		GEO.sphere(visual,0.065,ice,Vector3(0,1.50,-0.29))
+		# Ragged mail and fabric, narrow silhouettes, recessed eyes and real weapons.
+		GEO.profile_mesh(visual,[Vector2(0.32 if kind=="caster" else 0.26,0),Vector2(0.26,0.15),Vector2(0.23,0.32),Vector2(0.36 if kind=="brute" else 0.31,0.55),Vector2(0.21,0.73),Vector2(0,0.76)],body,Vector3(0,0.62,0),12,0.75)
+		GEO.box(visual,Vector3(0.48,0.10,0.43),dark,Vector3(0,0.67,0))
+		GEO.cylinder(visual,0.20,0.32,bone,Vector3(0,1.48,0),7,0.16)
+		GEO.box(visual,Vector3(0.31,0.075,0.06),dark,Vector3(0,1.51,-0.193))
+		GEO.box(visual,Vector3(0.19,0.10,0.12),bone,Vector3(0,1.33,-0.09))
+		GEO.profile_mesh(visual,[Vector2(0.25,0),Vector2(0.24,0.17),Vector2(0.14,0.30),Vector2(0,0.36)],dark,Vector3(0,1.55,0.03),12,0.85)
+		GEO.cloth_panel(visual,body,Vector3(0,0.80,0.23),0.62,0.99,0.22)
 		for side in [-1.0,1.0]:
-			var horn:=GEO.cylinder(visual,0.09,0.83,ivory,Vector3(side*0.31,2.00,0.02),6,0.015)
-			horn.rotation.z=-side*0.46
-			for j in 2:
-				var branch:=GEO.cylinder(visual,0.056,0.41,ivory,Vector3(side*(0.42+j*0.11),2.09+j*0.20,0),5,0.01)
-				branch.rotation.z=-side*0.82
-		GEO.cloth_panel(visual,GEO.material(Color("#42666e")),Vector3(0,0.84,0.31),0.78,1.17,0.23)
-	if kind=="brute":
-		for side in [-1.0,1.0]:
-			GEO.cylinder(visual,0.10,0.43,bone,Vector3(side*0.27,1.81,0),7,0.02).rotation.z=-side*0.52
-			GEO.profile_mesh(visual,[Vector2(0.05,0),Vector2(0.22,0.12),Vector2(0.18,0.25),Vector2(0.03,0.31)],iron,Vector3(side*0.34,1.25,0),10)
-	if boss_style=="threadless":
-		var thread:=GEO.material(Color("#c7a8e6"),0.5)
-		for j in 5:
-			var a:=TAU*j/5.0
-			GEO.cylinder(visual,0.075,0.58,thread,Vector3(cos(a)*0.27,1.95,sin(a)*0.27),6,0.0)
-		GEO.cloth_panel(visual,body,Vector3(0,0.84,0.33),0.90,1.26,0.32)
-	if elite:
-		var badge:=GEO.material(Color("#d9ab62"),0.5)
-		GEO.box(visual,Vector3(0.64,0.13,0.40),badge,Vector3(0,1.27,0))
+			GEO.sphere(visual,0.032,glow,Vector3(side*0.086,1.51,-0.232))
+			GEO.cylinder(visual,0.10,0.62,dark,Vector3(side*0.16,0.34,0),7,0.13)
+			GEO.box(visual,Vector3(0.21,0.17,0.31),iron,Vector3(side*0.16,0.13,-0.04))
+			var arm:=GEO.cylinder(visual,0.095,0.58,body,Vector3(side*0.40,0.97,-0.02),6,0.14)
+			arm.rotation.z=side*0.21
+			GEO.box(visual,Vector3(0.20,0.14,0.30),iron,Vector3(side*0.33,1.23,0))
+		if kind=="caster":
+			GEO.profile_mesh(visual,[Vector2(0.42,0),Vector2(0.31,0.37),Vector2(0.23,0.64)],body,Vector3(0,0.16,0),12,0.78)
+			GEO.cylinder(visual,0.038,1.77,dark,Vector3(0.50,0.91,-0.08),7)
+			GEO.cylinder(visual,0.15,0.27,GEO.material(Color("#9f91b5"),0.65),Vector3(0.50,1.83,-0.08),5,0.02)
+		elif kind in ["guardian","warden","brute"]:
+			GEO.box(visual,Vector3(0.72,0.13,0.52),iron,Vector3(0,1.23,0.04))
+			GEO.box(visual,Vector3(0.12,0.08,1.1),iron,Vector3(0.50,0.85,-0.43))
+			GEO.box(visual,Vector3(0.36,0.09,0.08),iron,Vector3(0.50,0.85,0))
+			GEO.box(visual,Vector3(0.50,0.65,0.15),body,Vector3(-0.46,0.89,-0.16)).rotation.y=0.20
+		elif kind=="marksman":
+			var bow:=GEO.cylinder(visual,0.06,1.35,dark,Vector3(0.46,0.90,-0.10),6)
+			bow.rotation.z=0.20
+			GEO.box(visual,Vector3(0.06,0.06,0.72),bone,Vector3(0.46,0.91,-0.28))
+		else:
+			GEO.box(visual,Vector3(0.095,0.06,0.63),iron,Vector3(0.46,0.82,-0.36))
+			GEO.box(visual,Vector3(0.24,0.07,0.08),dark,Vector3(0.46,0.82,-0.06))
+		if boss_style in ["bellkeeper","threadless"]:
+			var bronze:=GEO.material(Color("#b49150"),0.1,0.48)
+			GEO.cylinder(visual,0.27,0.16,bronze,Vector3(0,1.78,0),8)
+			for i in 6:
+				var angle:=TAU*float(i)/6
+				GEO.box(visual,Vector3(0.08,0.30,0.08),bronze,Vector3(cos(angle)*0.24,1.94,sin(angle)*0.24))
+			GEO.cloth_panel(visual,GEO.material(Color("#62414a")),Vector3(0,0.87,0.31),0.78,1.20,0.25)
+		if boss_style in ["hart","quarry"]:
+			var ivory:=GEO.material(Color("#c7c9bf"))
+			var ice:=GEO.material(Color("#9bdcf2"),0.5)
+			GEO.box(visual,Vector3(0.28,0.18,0.12),ivory,Vector3(0,1.58,-0.21))
+			GEO.sphere(visual,0.065,ice,Vector3(0,1.50,-0.29))
+			for side in [-1.0,1.0]:
+				var horn:=GEO.cylinder(visual,0.09,0.83,ivory,Vector3(side*0.31,2.00,0.02),6,0.015)
+				horn.rotation.z=-side*0.46
+				for j in 2:
+					var branch:=GEO.cylinder(visual,0.056,0.41,ivory,Vector3(side*(0.42+j*0.11),2.09+j*0.20,0),5,0.01)
+					branch.rotation.z=-side*0.82
+			GEO.cloth_panel(visual,GEO.material(Color("#42666e")),Vector3(0,0.84,0.31),0.78,1.17,0.23)
+		if kind=="brute":
+			for side in [-1.0,1.0]:
+				GEO.cylinder(visual,0.10,0.43,bone,Vector3(side*0.27,1.81,0),7,0.02).rotation.z=-side*0.52
+				GEO.profile_mesh(visual,[Vector2(0.05,0),Vector2(0.22,0.12),Vector2(0.18,0.25),Vector2(0.03,0.31)],iron,Vector3(side*0.34,1.25,0),10)
+		if boss_style=="threadless":
+			var thread:=GEO.material(Color("#c7a8e6"),0.5)
+			for j in 5:
+				var a:=TAU*j/5.0
+				GEO.cylinder(visual,0.075,0.58,thread,Vector3(cos(a)*0.27,1.95,sin(a)*0.27),6,0.0)
+			GEO.cloth_panel(visual,body,Vector3(0,0.84,0.33),0.90,1.26,0.32)
+		if elite:
+			var badge:=GEO.material(Color("#d9ab62"),0.5)
+			GEO.box(visual,Vector3(0.64,0.13,0.40),badge,Vector3(0,1.27,0))
 	GEO.batch_visuals(visual)
 	var ring:=TorusMesh.new()
 	ring.inner_radius=attack_radius-0.12
@@ -207,6 +222,61 @@ func _ready() -> void:
 		seal_visual.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		seal_visual.visible=false
 
+func is_creature()->bool:
+	return kind in ["burrowling","shellback","spitter"] or boss_style=="gravefault"
+
+func _ellipse(at:Vector3,dimensions:Vector3,mat:Material)->MeshInstance3D:
+	var mesh:=GEO.sphere(visual,0.5,mat,at)
+	mesh.scale=dimensions
+	return mesh
+
+func _limb(a:Vector3,b:Vector3,r:float,mat:Material,tip:float=-1.0)->void:
+	var part:=GEO.cylinder(visual,r,a.distance_to(b),mat,(a+b)*0.5,6,tip)
+	part.quaternion=Quaternion(Vector3.UP,(b-a).normalized())
+
+func _build_creature(body:Material,dark:Material,bone:Material)->void:
+	# Chitin, mandibles and jointed limbs. The wyrm is built from tapered
+	# overlapping segments, not a reskin of the humanoid equipment mesh.
+	var shell:=GEO.material(tint.darkened(0.18))
+	var eye:=GEO.material(Color("#c3d87a"),0.65)
+	var wyrm:=boss_style=="gravefault"
+	var width:=1.12 if kind=="shellback" else (0.83 if wyrm else 0.62)
+	var height:=0.78 if kind=="shellback" else (0.86 if wyrm else 0.46)
+	var length:=1.12 if kind=="shellback" else 0.76
+	var segments:=6 if wyrm else 2
+	for i in segments:
+		var f:=float(i)/maxf(1,segments-1)
+		var taper:=lerpf(1.0,0.38,f) if wyrm else (1.0 if i==0 else 0.82)
+		var z:=-0.12+i*(0.40 if wyrm else 0.46)
+		var y:=height*0.68*taper+0.19
+		_ellipse(Vector3(0,y,z),Vector3(width,height,length)*taper,body)
+		_ellipse(Vector3(0,y+height*0.15*taper,z+0.02),Vector3(width*0.94,height*0.52,length*0.94)*taper,shell)
+		if i<segments-1 or not wyrm:
+			for side in [-1.0,1.0]:
+				var hip:=Vector3(side*width*0.35*taper,y-0.06,z)
+				var knee:=Vector3(side*(width*0.66+0.16)*taper,y+0.14,z-0.08)
+				var foot:=Vector3(side*(width*0.76+0.20)*taper,0.06,z+0.17)
+				_limb(hip,knee,0.075*taper,body)
+				_limb(knee,foot,0.07*taper,bone,0.018)
+	var head_y:=0.63 if wyrm else 0.34
+	_ellipse(Vector3(0,head_y,-0.57),Vector3(width*0.70,height*0.65,0.60),dark)
+	for side in [-1.0,1.0]:
+		_ellipse(Vector3(side*width*0.24,head_y+0.08,-0.79),Vector3(0.10,0.10,0.10),eye)
+		_limb(Vector3(side*0.17,head_y,-0.74),Vector3(side*0.30,head_y-0.03,-1.02),0.09,bone,0.018)
+		_limb(Vector3(side*0.30,head_y-0.03,-1.02),Vector3(side*0.12,head_y-0.03,-1.11),0.05,bone,0.0)
+		_limb(Vector3(side*0.13,head_y+0.16,-0.56),Vector3(side*0.38,head_y+0.31,-0.93),0.031,dark,0.008)
+		if not wyrm:
+			_limb(Vector3(side*0.18,head_y,-0.38),Vector3(side*width*0.90,0.08,-0.71),0.065,body,0.018)
+	if kind=="spitter":
+		_ellipse(Vector3(0,0.61,0.39),Vector3(0.46,0.47,0.68),eye)
+	if kind=="shellback":
+		for i in 3:
+			_ellipse(Vector3(0,0.92,0.10+i*0.24),Vector3(0.70,0.18,0.31),bone)
+	if wyrm:
+		for i in 5:
+			var at:=Vector3(0,0.94-i*0.09,-0.12+i*0.40)
+			_limb(at,at+Vector3(0,0.26,0.18),0.11,bone,0.012)
+
 func set_sealed(value:bool)->void:
 	shielded=value
 	if is_instance_valid(seal_visual): seal_visual.visible=value
@@ -216,11 +286,12 @@ func _prepare_attack(target:Vector3,dir:Vector3)->void:
 	strike_radius=attack_radius
 	strike_damage=attack_damage
 	strike_type=attack_type
-	strike_spell=kind=="caster"
+	strike_spell=kind in ["caster","spitter"]
 	strike_hazard=false
-	var aimed:=kind in ["caster","marksman"]
+	var aimed:=kind in ["caster","marksman","spitter"]
 	windup=0.75 if kind=="guardian" else 0.58
-	if kind=="brute": windup=0.95
+	if kind in ["brute","shellback"]: windup=0.95
+	if kind=="spitter": windup=0.88
 	if kind=="marksman": windup=0.92
 	if kind=="guardian" and boss_style!="":
 		var enraged:=hp/max_hp<0.5
@@ -267,8 +338,9 @@ func _prepare_attack(target:Vector3,dir:Vector3)->void:
 				windup=[1.25,0.8,1.35][pattern]
 				strike_hazard=pattern==2
 			"gravefault":
-				aimed=heavy; strike_spell=false; strike_type="physical"
+				aimed=heavy; strike_spell=heavy; strike_type="void" if heavy else "physical"
 				strike_radius=3.2 if heavy else 2.4; windup=1.1 if heavy else 0.7
+				strike_hazard=heavy
 			"forge":
 				aimed=heavy
 				strike_spell=heavy
@@ -310,7 +382,7 @@ func tick(delta: float,target: Vector3,separation: Vector3,world=null) -> Dictio
 		telegraph.visible=true
 		if windup<=0:
 			telegraph.visible=false
-			recovery=1.35 if kind in ["caster","marksman"] else 0.85
+			recovery=1.35 if kind in ["caster","marksman","spitter"] else 0.85
 			if kind=="guardian" and hp/max_hp<0.5: recovery*=0.72
 			move_and_slide()
 			return {"position":target_pos,"radius":strike_radius,"damage":strike_damage,"type":strike_type,"tags":["spell"] if strike_spell else ["attack"],"hazard":strike_hazard}

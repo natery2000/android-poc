@@ -12,13 +12,22 @@ record_diagnostics() {
 }
 trap record_diagnostics EXIT
 
+clear_logs() {
+  for attempt in {1..5}; do
+    if adb wait-for-device && adb logcat -c; then return 0; fi
+    sleep 2
+  done
+  echo "Unable to clear emulator logcat" >&2
+  return 1
+}
+
 adb wait-for-device
 adb shell wm size 720x1280
 adb shell wm density 160
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard || true
-adb logcat -c
+clear_logs
 adb install -r "$apk"
 echo "INSTALL_OK: $package"
 
@@ -33,7 +42,7 @@ wait_for_marker() {
   local marker=$1
   local seconds=$2
   for ((i=0; i<seconds; i++)); do
-    adb logcat -d -v brief > build/emulator-smoke/live-log.txt
+    if ! adb logcat -d -v brief > build/emulator-smoke/live-log.txt; then sleep 1; continue; fi
     if grep -Fq "$marker" build/emulator-smoke/live-log.txt; then
       echo "MARKER_OK: $marker"
       return 0
@@ -171,7 +180,7 @@ if [[ ! "$save_path" =~ ^files/[a-zA-Z0-9_./-]+$ ]]; then
   exit 1
 fi
 adb shell "run-as $package sh -c 'cat > $save_path'" < build/smoke-save.json
-adb logcat -c
+clear_logs
 adb shell am start -W -n "$component"
 wait_for_marker GRAVENWAKE_HIDEOUT 60
 wait_for_marker GRAVENWAKE_READY 30
@@ -321,7 +330,7 @@ version_after=$(adb shell dumpsys package "$package" | tr -d '\r' | awk '/versio
 [[ "$version_after" =~ ^[0-9]+$ && "$version_after" -eq "$((version_before+1))" ]]
 adb exec-out run-as "$package" cat "$save_path" > build/emulator-smoke/upgrade-save.json
 cmp build/emulator-smoke/profile-return.json build/emulator-smoke/upgrade-save.json
-adb logcat -c
+clear_logs
 adb shell am start -W -n "$component"
 wait_for_marker GRAVENWAKE_HIDEOUT 60
 wait_for_marker GRAVENWAKE_READY 30
@@ -338,7 +347,7 @@ s["hunt_marks"]=4
 json.dump(s,open("build/emulator-smoke/league-fixture.json","w"))
 PY2
 adb shell "run-as $package sh -c 'cat > $save_path'" < build/emulator-smoke/league-fixture.json
-adb logcat -c
+clear_logs
 adb shell am start -W -n "$component"
 wait_for_marker GRAVENWAKE_HIDEOUT 60
 wait_for_marker GRAVENWAKE_READY 30
@@ -375,7 +384,7 @@ wait_for_marker "GRAVENWAKE_SKILL stormglass" 20
 wait_for_marker "GRAVENWAKE_HOLD_REPEAT stormglass" 20
 tap_ui 850 39
 sleep 2
-adb logcat -c
+clear_logs
 tap_ui 780 460
 wait_for_marker GRAVENWAKE_HIDEOUT 60
 sleep 3
@@ -389,7 +398,7 @@ sleep 5
 adb exec-out screencap -p > build/emulator-smoke/belfry.png
 tap_ui 850 39
 sleep 2
-adb logcat -c
+clear_logs
 tap_ui 780 460
 wait_for_marker GRAVENWAKE_HIDEOUT 60
 sleep 3
@@ -402,7 +411,7 @@ sleep 5
 adb exec-out screencap -p > build/emulator-smoke/hart.png
 tap_ui 850 39
 sleep 2
-adb logcat -c
+clear_logs
 tap_ui 780 460
 wait_for_marker GRAVENWAKE_HIDEOUT 60
 sleep 3

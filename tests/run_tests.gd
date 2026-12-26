@@ -246,6 +246,8 @@ func _run()->void:
 	# Validate hundreds of seeded connected room/corridor graphs and their path
 	# grid, boss gates, spawn positions and route scaling.
 	var distinct:Dictionary={}
+	var styles:Dictionary={}
+	var polygon_count:=0
 	for seed_value in range(1,65):
 		for route in 3:
 			var depth:=1+seed_value%16
@@ -259,6 +261,24 @@ func _run()->void:
 			check(map.hunt_positions.size()==(3 if map.league_flags.hunt else 0),"optional hunt cadence")
 			check(map.fault_positions.size()==(3 if map.league_flags.gravefault else 0),"optional gravefault cadence")
 			check(map.room_shapes.size()==map.rooms.size(),"varied room footprint catalog")
+			if not map.geometry.is_empty():
+				polygon_count+=1
+				styles[map.layout_style]=true
+				check(not Geometry2D.triangulate_polygon(map.geometry).is_empty(),"continuous floor triangulates")
+				var angled:=false
+				for i in map.geometry.size():
+					var d:Vector2=map.geometry[(i+1)%map.geometry.size()]-map.geometry[i]
+					if absf(d.x)>0.15 and absf(d.y)>0.15: angled=true
+				check(angled,"floor has actual non-orthogonal edges")
+			check(map.fault_paths.size()==maxi(0,map.fault_rooms.size()-1),"fault joins consecutive sites")
+			for i in map.fault_paths.size():
+				var fault_a:Vector2i=map.fault_rooms[i]
+				var fault_b:Vector2i=map.fault_rooms[i+1]
+				check([fault_a,fault_b] in map.edges or [fault_b,fault_a] in map.edges,"fault advances to real neighboring room")
+				var fault_path:PackedVector3Array=map.fault_paths[i]
+				check(fault_path[0].distance_to(map.fault_positions[i])<0.12 and fault_path[-1].distance_to(map.fault_positions[i+1])<0.12,"fault vein joins node centers")
+				for point in fault_path:
+					check(DUNGEONS.line_open(map.tiles,point,point) if map.geometry.is_empty() else Geometry2D.is_point_in_polygon(Vector2(point.x,point.z),map.geometry),"fault channel on real walkable floor")
 			for pos in map.fault_positions: check(map.tiles.has(DUNGEONS.tile_at(pos)) and pos!=map.loom_pos,"fault sites reachable")
 			for pos in map.hunt_positions: check(pos!=map.get("oath_pos",Vector3.INF) and map.tiles.has(DUNGEONS.tile_at(pos)),"hunt trail on ordinary floor separate from bell")
 			check(map.required==ceili(map.spawn.size()*0.75) and map.spawn.size()<=100,"clear requirement and enemy budget")
@@ -288,6 +308,7 @@ func _run()->void:
 			check(bosses==1 and elites>=1+int(map.risk.elites),"elite budget and one guardian")
 			check(DUNGEONS.line_open(map.tiles,map.start,map.start) and not DUNGEONS.line_open(map.tiles,map.start,Vector3(30,0,30)),"wall LOS blocks outside layout")
 	check(distinct.size()>8,"varied room graph")
+	check(polygon_count>=185 and styles.size()==3,"all three organic map families generated reliably")
 	var appearances:Dictionary={"oath":0,"hunt":0,"gravefault":0,"loom":0}
 	for i in 1000:
 		var flags:=DUNGEONS.league_flags(71911+i*337,i%16+1,i)
@@ -296,7 +317,8 @@ func _run()->void:
 	var spell_stats:=STATS.DEFAULTS.duplicate()
 	spell_stats.projectile_speed_inc=0.5;spell_stats.duration_inc=0.5;spell_stats.projectile_count=2;spell_stats.spell_crit_chance=0.12
 	var mote:=COMBAT.profile("stormglass",spell_stats,BOOK.descriptors(["fan","momentum","enduring"]))
-	check(mote.roaming and mote.projectiles==7 and near(mote.velocity,17.55) and near(mote.duration,4.68) and near(mote.source.crit_chance,spell_stats.crit_chance+0.12),"roaming spell scales quantity, speed, lifetime and scoped crit")
+	check(mote.roaming and mote.projectiles==7 and near(mote.velocity,9.36) and near(mote.duration,4.095) and near(mote.source.crit_chance,spell_stats.crit_chance+0.12),"roaming spell scales quantity, speed, lifetime and scoped crit")
+	check(near(COMBAT.SKILLS.stormglass.velocity,4.8) and near(COMBAT.SKILLS.stormglass.cooldown,1.05) and near(COMBAT.SKILLS.stormglass.multiplier,0.54),"stormglass baseline balanced")
 	check(DUNGEONS.route_def(0).loot<DUNGEONS.route_def(1).loot and DUNGEONS.route_def(1).loot<DUNGEONS.route_def(2).loot,"route reward scales with risk")
 
 	# Skill catalog, progression, links, cast plans and graph.
@@ -633,6 +655,22 @@ func _run()->void:
 		mote_live.phase=0.0
 		scene._update_projectiles(0.1)
 		check(mote_live in scene.projectiles and mote_live.direction.z<0,"stormglass reflects at a real wall")
+	# All motes share a target ledger across their entire lifetime.
+	test_target.position=scene.hero.position+Vector3(0,0,-2)
+	test_target.hp=1000
+	for live_mote in scene.projectiles:
+		live_mote.node.position=test_target.position+Vector3(0,0.45,0.2)
+		live_mote.direction=Vector3.FORWARD
+		live_mote.phase=0.0
+	scene._update_projectiles(0.02)
+	var once:float=test_target.hp
+	check(once<1000 and scene.projectiles[0].seen.has(test_target.get_instance_id()),"stormglass hits once and shares the hit ledger")
+	scene.combat_clock+=1.0
+	for live_mote in scene.projectiles:
+		live_mote.node.position=test_target.position+Vector3(0,0.45,0.2)
+		live_mote.direction=Vector3.FORWARD
+	scene._update_projectiles(0.02)
+	check(near(test_target.hp,once),"bounces and simultaneous motes cannot re-hit enemy in same cast")
 	for projectile in scene.projectiles: projectile.remaining=0.001
 	scene._update_projectiles(0.01)
 	check(scene.projectiles.is_empty(),"stormglass expires after lifetime")
@@ -707,7 +745,7 @@ func _run()->void:
 		check(scene.oath_countdown==0 and scene.enemies.size()==prior_foes+stage+2,"wave spawns after warning")
 		for e in scene.enemies.duplicate():
 			if e.encounter=="oath":
-				check(scene._distance(e.position,scene.world.layout.oath_pos)>=3.6,"foe spawns at far side, not at bell")
+				check(scene._distance(e.position,scene.world.layout.oath_pos)>=2.7 and scene.world.point_open(e.position),"foe spawns at far side within real floor, not at bell")
 				scene._kill(e)
 		check(scene.oath_remaining==0 and scene.kills==regular_kills,"Oath kills don't alter map quota")
 		if stage<3: scene._oath_action("escalate",-1)
@@ -738,6 +776,8 @@ func _run()->void:
 		if e.encounter=="loom": scene._kill(e)
 	scene._update_loom(4.0)
 	check(scene.loom_done and scene.state.loom_threads==2 and scene.state.oath_cache.size()==5,"overcharged loom auto-banks two threads")
+	check(scene.world.fault_channels.size()==2 and not scene.world.fault_channels[0].visible,"fault trails initially dormant")
+	var site_index:=0
 	for at in scene.world.layout.fault_positions:
 		for e in scene.enemies.duplicate():
 			if e.encounter=="normal" and scene._distance(e.position,at)<6.5: scene._kill(e)
@@ -745,7 +785,12 @@ func _run()->void:
 		scene._update_fault(0.01)
 		scene._update_fault(1.01)
 		for e in scene.enemies.duplicate():
-			if e.encounter=="fault": scene._kill(e)
+			if e.encounter=="fault":
+				check(e.is_creature() and scene.world.point_open(e.position),"gravefault spawns creatures on walkable ground")
+				if e.kind=="guardian": check(e.boss_style=="gravefault" and e.label_name=="The Rootburrow Wyrm","nonhuman final boss")
+				scene._kill(e)
+		if site_index<2: check(scene.world.fault_channels[site_index].visible and scene.world.fault_markers[site_index+1].visible,"wave clear exposes contiguous trail and next marker")
+		site_index+=1
 	check(scene.fault_done and scene.state.fault_wins==1 and scene.state.oath_cache.size()==6,"three gravefault sites seal and reward once")
 	var exp:int=scene.state.expedition
 	scene.hero.position=scene.world.gate_pos
