@@ -14,6 +14,7 @@ const SKILLS := {
 	"fault":{"name":"Faultline","cost":10.0,"cooldown":1.05,"multiplier":1.35,"range":9.0,"tags":["attack","area","wave"],"mix":{"physical":1.0},"power":1.0,"spell":0.0,"ailment":0.25},
 	"censer":{"name":"Censer’s Vigil","cost":17.0,"cooldown":2.30,"multiplier":0.68,"range":8.5,"tags":["spell","area","field"],"mix":{"fire":0.7,"void":0.3},"power":0.55,"spell":1.8,"ailment":0.30,"flat_effectiveness":0.65},
 	"stormglass":{"name":"Stormglass","cost":9.0,"cooldown":1.05,"multiplier":0.54,"range":16.0,"tags":["spell","projectile","roaming","duration"],"mix":{"storm":1.0},"power":0.35,"spell":1.65,"ailment":0.25,"flat_effectiveness":0.65,"count":3,"velocity":4.8,"duration":2.1},
+	"kilnspite":{"name":"Kilnspite","cost":11.0,"cooldown":1.12,"multiplier":0.94,"range":19.0,"tags":["spell","projectile"],"mix":{"fire":0.72,"physical":0.28},"power":0.40,"spell":1.85,"ailment":0.68,"flat_effectiveness":0.78,"count":3,"velocity":13.0},
 	"tonic":{"name":"Restorative","cost":0.0,"cooldown":3.0,"multiplier":0.0,"range":0.0,"tags":["utility"],"mix":{},"power":0.0,"spell":0.0,"ailment":0.0},
 }
 static func cooldown(id:String,stats:Dictionary)->float:
@@ -92,7 +93,7 @@ static func profile(id:String,stats:Dictionary,modifiers:Array=[],rank:=1)->Dict
 	var duration_inc:=float(stats.get("duration_inc",0))
 	var effective_rank:=clampi(rank+roundi(float(stats.get("skill_rank_bonus",0))),1,15)
 	var projectiles:=int(skill.get("count",1))+roundi(float(stats.get("projectile_count",0))) if "projectile" in tags else 0
-	var pierce:=roundi(float(stats.get("pierce_count",0))) if "projectile" in tags else 0
+	var pierce:=roundi(float(stats.get("pierce_count",0)))+int(id=="kilnspite") if "projectile" in tags else 0
 	var chain:=1+roundi(float(stats.get("chain_count",0))) if "chain" in tags else (roundi(float(stats.get("chain_count",0))) if "projectile" in tags else 0)
 	var area:float=float(stats.get("area_inc",0)) if "area" in tags else 0.0
 	var cost_factor:=1.0-clampf(float(stats.get("cost_reduction",0)),0,0.65)

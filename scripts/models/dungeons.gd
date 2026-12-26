@@ -25,7 +25,7 @@ const BIOMES:=[
 static func league_flags(seed_value:int,_depth:int,expedition:int)->Dictionary:
 	var r:=RandomNumberGenerator.new()
 	r.seed=seed_for(seed_value,expedition)+183179
-	return {"oath":r.randf()<0.35,"hunt":r.randf()<0.45,"gravefault":r.randf()<0.35,"loom":true}
+	return {"oath":r.randf()<0.35,"hunt":r.randf()<0.45,"gravefault":r.randf()<0.35,"loom":r.randf()<0.40,"kiln":true}
 
 static func seed_for(seed_value:int,expedition:int)->int:
 	# Same stream as the original first T1 map; subsequent layouts depend
@@ -343,8 +343,29 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int,force_ort
 	for i in fault_rooms.size():
 		fault_positions.append(_position(sites[fault_rooms[i]]))
 		if i>0: fault_paths.append(_fault_channel(fault_rooms[i-1],fault_rooms[i],paths,sites))
-	var result:Dictionary={"room_shapes":room_shapes,"room_centers":sites,"geometry":polygon,"interior_tiles":interior,"layout_style":("Connected precinct" if force_orthogonal and style>=0 else theme.layout_style),"edge_paths":paths,"league_flags":flags,"loom_pos":_position(sites[loom_room]),"fault_rooms":fault_rooms,"fault_positions":fault_positions,"fault_paths":fault_paths,"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"exit_room":exit_room,"exit_lock":exit_lock,"exit_dir":exit_dir,"oath_room":oath_room,"oath_pos":_position(sites[oath_room]),"hunt_positions":hunt_positions,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
+	# Dedicated selection RNG: stable family sites irrespective of tier/population.
+	var kiln_rng:=RandomNumberGenerator.new()
+	kiln_rng.seed=seed_for(seed_value,expedition)+438029
+	var kiln_rooms:Array=trial_rooms.filter(func(room): return room!=loom_room and room!=oath_room and room not in fault_rooms and room not in selected_hunt)
+	# Dense legacy events may share an ordinary room, but never the entry or guardian.
+	var reserve:Array=trial_rooms.filter(func(room): return room not in kiln_rooms)
+	var chosen_kilns:Array=[]
+	var kiln_positions:Array[Vector3]=[]
+	for family in 3:
+		var pool:=kiln_rooms if not kiln_rooms.is_empty() else reserve
+		var room:Vector2i=pool.pop_at(kiln_rng.randi_range(0,pool.size()-1))
+		chosen_kilns.append(room)
+		kiln_positions.append(_position(sites[room]))
+		var leader:=true
+		for entry in spawn:
+			if entry.room!=room: continue
+			entry["kiln_family"]=family
+			entry["kiln_leader"]=leader
+			if leader: entry.elite=true
+			leader=false
+	var result:Dictionary={"kiln_rooms":chosen_kilns,"kiln_positions":kiln_positions,"room_shapes":room_shapes,"room_centers":sites,"geometry":polygon,"interior_tiles":interior,"layout_style":("Connected precinct" if force_orthogonal and style>=0 else theme.layout_style),"edge_paths":paths,"league_flags":flags,"loom_pos":_position(sites[loom_room]),"fault_rooms":fault_rooms,"fault_positions":fault_positions,"fault_paths":fault_paths,"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"exit_room":exit_room,"exit_lock":exit_lock,"exit_dir":exit_dir,"oath_room":oath_room,"oath_pos":_position(sites[oath_room]),"hunt_positions":hunt_positions,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
 	if not flags.oath: result.erase("oath_pos")
+	if not flags.loom: result.erase("loom_pos")
 	return result
 
 static func _fallback(seed_value:int,depth:int,expedition:int,route:int)->Dictionary:

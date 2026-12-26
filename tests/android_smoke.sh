@@ -266,7 +266,7 @@ assert [(a["id"],a["tier"]) for a in old]==[(a["id"],a["tier"]) for a in new]
 print("FIXTURE_OK: schema 4 migration, auto-salvage setting, exact-rarity salvage, locks, currency, and tier-preserving Refine persisted")
 PY2
 adb logcat -d -v brief > build/emulator-smoke/live-log.txt
-if grep -E 'SCRIPT ERROR:|FATAL EXCEPTION|SceneShaderGLES3: Program linking failed' build/emulator-smoke/live-log.txt; then
+if grep -E 'SCRIPT ERROR:|SHADER ERROR:|FATAL EXCEPTION|SceneShaderGLES3: Program linking failed' build/emulator-smoke/live-log.txt; then
   echo "Android dungeon runtime error" >&2
   exit 1
 fi
@@ -356,16 +356,20 @@ sleep 4
 tap_ui 995 39
 wait_for_marker GRAVENWAKE_SKILLBOOK 20
 sleep 2
-tap_ui 300 553
+tap_ui 300 518
 wait_for_marker "GRAVENWAKE_BIND fault" 20
 tap_ui 500 147
 sleep 2
-tap_ui 300 593
+tap_ui 300 554
 wait_for_marker "GRAVENWAKE_BIND censer" 20
 tap_ui 755 147
 sleep 2
-tap_ui 300 633
+tap_ui 300 626
 wait_for_marker "GRAVENWAKE_BIND stormglass" 20
+tap_ui 1010 147
+sleep 2
+tap_ui 300 590
+wait_for_marker "GRAVENWAKE_BIND kilnspite" 20
 tap_ui 1140 87
 sleep 2
 tap_ui 850 39
@@ -375,6 +379,9 @@ tap_ui 500 185
 tap_ui 990 626
 wait_for_marker "GRAVENWAKE_MAP 2 0" 60
 sleep 4
+tap_ui 1052 376
+wait_for_marker "GRAVENWAKE_SKILL kilnspite" 20
+sleep 2
 tap_ui 1183 613
 wait_for_marker "GRAVENWAKE_SKILL fault" 20
 tap_ui 1052 620
@@ -428,12 +435,12 @@ import json
 s=json.load(open("build/emulator-smoke/league-result.json"))
 assert s["oath_seals"]==0 and s["pinnacle_attempts"]==1 and s["map_tier"]==2 and s["expedition"]==2
 assert s["map_stock"][1]==1 and s["hunt_marks"]==0 and s["hart_attempts"]==1
-assert s["loadout"][:3]==["fault","censer","stormglass"]
+assert s["loadout"]==["fault","censer","stormglass","kilnspite"]
 assert s["loom_threads"]==0 and s["threadless_attempts"]==1
-print("LEAGUE_OK: map portal, three skills cast, sustained touch repeats, returned to refuge, seals and marks spent, three separate pinnacle arenas entered")
+print("LEAGUE_OK: map portal, four skills cast, sustained touch repeats, returned to refuge, seals and marks spent, three separate pinnacle arenas entered")
 PY2
 adb logcat -d -v brief > build/emulator-smoke/live-log.txt
-if grep -E 'SCRIPT ERROR:|FATAL EXCEPTION|SceneShaderGLES3: Program linking failed' build/emulator-smoke/live-log.txt; then
+if grep -E 'SCRIPT ERROR:|SHADER ERROR:|FATAL EXCEPTION|SceneShaderGLES3: Program linking failed' build/emulator-smoke/live-log.txt; then
   echo "Android league runtime error" >&2
   exit 1
 fi

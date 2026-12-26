@@ -45,7 +45,8 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y xvfb
           fi
-          timeout 120s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot --resolution 1280x720 --script tests/render_preview.gd -- --test
+          timeout 120s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot --resolution 1280x720 --script tests/render_preview.gd -- --test 2>&1 | tee build/render.log
+          if grep -E "SCRIPT ERROR|SHADER ERROR|Shader compilation failed" build/render.log; then exit 1; fi
           test -s build/preview.png
           test -s build/preview-item.png
           test -s build/preview-compare.png
@@ -71,6 +72,9 @@ jobs:
           test -s build/preview-loom.png
           test -s build/preview-loom-combat.png
           test -s build/preview-threadless.png
+          test -s build/preview-kiln.png
+          test -s build/preview-kiln-combat.png
+          test -s build/preview-spells.png
           python3 tests/check_scene_image.py build/preview.png
           python3 tests/check_scene_image.py build/preview-dungeon.png
       - name: Upload preview
@@ -103,6 +107,9 @@ jobs:
             build/preview-loom.png
             build/preview-loom-combat.png
             build/preview-threadless.png
+            build/preview-kiln.png
+            build/preview-kiln-combat.png
+            build/preview-spells.png
           if-no-files-found: error
           retention-days: 7
 

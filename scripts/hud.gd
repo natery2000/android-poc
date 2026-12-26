@@ -1,4 +1,11 @@
 extends Control
+const KILN=preload("res://scripts/models/kiln.gd")
+signal kiln_requested(index:int,line:int,family:int,item_id:String)
+var kiln_remaining:Array=[0,0,0]
+var map_kiln:Dictionary={}
+var kiln_line:=-1
+var kiln_family:=0
+var kiln_item_id:=""
 const ITEMS = preload("res://scripts/models/items.gd")
 const TALENTS = preload("res://scripts/models/talents.gd")
 const COMBAT = preload("res://scripts/models/combat.gd")
@@ -182,7 +189,7 @@ func _input(event:InputEvent)->void:
 		_update_steer(event.position)
 
 func _toggle(which:String)->void:
-	if modal in ["death","bulk","single_salvage","return_confirm","loading","menu","reset_slot","auto","exalt_confirm"]: return
+	if modal in ["death","bulk","single_salvage","return_confirm","loading","menu","reset_slot","auto","exalt_confirm","kiln"]: return
 	modal="" if modal==which else which
 	if OS.is_debug_build() and modal=="bag": print("GRAVENWAKE_BAG")
 	if OS.is_debug_build() and modal=="skills": print("GRAVENWAKE_SKILLBOOK")
@@ -197,7 +204,7 @@ func _toggle(which:String)->void:
 	compare_mode=false
 
 func _close_modal()->void:
-	if modal in ["bulk","single_salvage","auto"]: modal="bag"
+	if modal in ["bulk","single_salvage","auto","kiln"]: modal="bag"
 	elif modal=="reset_slot": modal="menu"
 	elif modal=="exalt_confirm": modal="skills"
 	elif modal=="menu": modal=menu_return
@@ -240,6 +247,17 @@ func _press(point:Vector2,index:int)->bool:
 				"reset_choose": confirm_slot=int(t.value);modal="reset_slot"
 				"reset_confirm": profile_requested.emit(confirm_slot,true)
 				"auto_menu": modal="auto"
+				"kiln_open":
+					if in_hideout and selection>=0 and selection<state.inventory.size() and int(state.inventory[selection].rarity) in [1,2,3]:
+						kiln_item_id=state.inventory[selection].id
+						kiln_line=0 if not state.inventory[selection].affixes.is_empty() else -1
+						kiln_family=0
+						modal="kiln"
+						held.clear()
+				"kiln_line": kiln_line=int(t.value)
+				"kiln_family": kiln_family=int(t.value)
+				"kiln_craft": kiln_requested.emit(selection,kiln_line,kiln_family,kiln_item_id)
+
 				"auto_toggle": inventory_action.emit("auto",int(t.value))
 				"compare":
 					compare_mode=not compare_mode;compare_page=0;compare_report.clear()
@@ -417,6 +435,9 @@ func _draw()->void:
 	elif modal=="skills":
 		ui_targets.clear()
 		_draw_skills()
+	elif modal=="kiln":
+		ui_targets.clear()
+		_draw_kiln()
 	elif modal=="bulk":
 		ui_targets.clear()
 		_draw_bulk()
@@ -460,6 +481,13 @@ func _draw_context(w:float,h:float)->void:
 	var warning:float=info.get("countdown",0)
 	if not in_arena:
 		var y:=233.0
+		_panel(Rect2(w-279,y,253,35))
+		_text("BLACK KILN",Vector2(w-267,y+14),11,Color("#e1a05c"))
+		for family in 3:
+			var px:=w-267+family*80
+			var left:int=kiln_remaining[family]
+			_text(KILN.FAMILIES[family]+" "+("✓" if left==0 else str(left)),Vector2(px,y+29),12,KILN.COLORS[family])
+		y+=38
 		if hunt_info.get("present",false):
 			_panel(Rect2(w-279,y,253,28))
 			var hunt_text:="Pale Hunt  %d/3" % int(hunt_info.get("traces",0))
@@ -526,6 +554,10 @@ func _minimap(center:Vector2)->void:
 	for p in minimap_enemies: draw_circle(center+p*world_scale,2.2,RED)
 	for p in minimap_loot: draw_circle(center+p*world_scale,2.6,GOLD)
 	draw_circle(center+map_gate*world_scale,4,TEAL if gate_open or in_hideout else MUTED)
+	for family in map_kiln:
+		var at:Vector2=map_kiln[family]
+		var p:=center+at*world_scale
+		draw_colored_polygon(PackedVector2Array([p+Vector2(-5,4),p+Vector2(0,-6),p+Vector2(5,4)]),KILN.COLORS[family])
 	if is_finite(map_oath.x) and seen_tiles.has(Vector2i(roundi(map_oath.x/2),roundi(map_oath.y/2))):
 		var p:=center+map_oath*world_scale
 		draw_colored_polygon(PackedVector2Array([p+Vector2(0,-5),p+Vector2(5,0),p+Vector2(0,5),p+Vector2(-5,0)]),GOLD if state.oath_attempted!=state.expedition else MUTED)
@@ -546,7 +578,7 @@ func _draw_skill(id:String)->void:
 	var p:Vector2=skill_centers[id]
 	var r:float=skill_radii[id]
 	var actual:String=state.action_skill(id)
-	var color:Color={"arc":RED,"lance":GOLD,"dash":TEAL,"tonic":Color("#9fd093"),"rime":Color("#9ad8fb"),"storm":Color("#f0d376"),"barbs":Color("#aac797"),"gloam":Color("#c1a0e3"),"maul":Color("#c1b09a"),"cinder":Color("#df8d59"),"fault":Color("#d1ac86"),"censer":Color("#e6ad74"),"stormglass":Color("#8ccdf7")}[actual]
+	var color:Color={"arc":RED,"lance":GOLD,"dash":TEAL,"tonic":Color("#9fd093"),"rime":Color("#9ad8fb"),"storm":Color("#f0d376"),"barbs":Color("#aac797"),"gloam":Color("#c1a0e3"),"maul":Color("#c1b09a"),"cinder":Color("#df8d59"),"fault":Color("#d1ac86"),"censer":Color("#e6ad74"),"stormglass":Color("#8ccdf7"),"kilnspite":Color("#ffab5b")}[actual]
 	draw_circle(p,r+3,Color("#14191a"))
 	draw_circle(p,r,Color("#242b2d"))
 	draw_arc(p,r,0,TAU,48,Color("#8a7653"),2.2,true)
@@ -555,6 +587,14 @@ func _draw_skill(id:String)->void:
 	if actual in ["arc","maul"]:
 		draw_arc(p,23,-2.3,0.7,24,color,4,true)
 		draw_line(p+Vector2(-13,14),p+Vector2(17,-16),color,3,true)
+	elif actual=="kilnspite":
+		for i in 3:
+			var angle:=-0.35+0.35*i
+			var tip:=Vector2(19,-17).rotated(angle)
+			var tail:=Vector2(-13,15).rotated(angle)
+			var side:=Vector2(4,4).rotated(angle)
+			draw_colored_polygon(PackedVector2Array([p+tail-side,p+tail+side,p+tip]),color)
+			draw_line(p+tail,p+tip,color.lightened(0.60),1.6,true)
 	elif actual in ["lance","barbs","gloam"]:
 		draw_line(p+Vector2(-20,14),p+Vector2(18,-14),color,5,true)
 		draw_colored_polygon(PackedVector2Array([p+Vector2(19,-20),p+Vector2(23,-3),p+Vector2(5,-14)]),color)
@@ -688,8 +728,59 @@ func _draw_item(item:Dictionary,start:Vector2,equipped:bool)->void:
 		_button(Rect2(rx,button_y+50,162,42),"INSCRIBE  3D","inscribe",null,state.can_craft(selection,"inscribe"))
 		_button(Rect2(rx+174,button_y+50,162,42),"REFINE  1S","refine",null,state.can_craft(selection,"refine"))
 		_button(Rect2(rx+348,button_y+50,162,42),"ASCEND  1G","ascend",null,state.can_craft(selection,"ascend"))
-		_fit_text("Refine rerolls within shown ranges; bar shows roll quality.",Vector2(rx,button_y+112),12,510,MUTED)
-		_text("D: dust   S: shard   G: sigil",Vector2(rx,button_y+132),12,MUTED)
+		_button(Rect2(rx,button_y+100,336,38),"BLACK KILN  ·  RECAST A LINE","kiln_open",null,in_hideout and int(item.rarity) in [1,2,3])
+		_text("D: dust  S: shard  G: sigil",Vector2(rx+350,button_y+123),11,MUTED)
+		if not in_hideout: _text("Kiln available in refuge.",Vector2(rx,button_y+151),12,MUTED)
+
+func _draw_kiln()->void:
+	var r:=_modal_background("BLACK KILN · RECAST")
+	if selection<0 or selection>=state.inventory.size() or state.inventory[selection].id!=kiln_item_id: return
+	var item:Dictionary=state.inventory[selection]
+	var x:=r.position.x+30
+	var y:=r.position.y+88
+	var rx:=x+540
+	_fit_text(item.name,Vector2(x,y),24,500,ITEMS.COLORS[item.rarity])
+	_text("iLvl %d  ·  max T%d  ·  choose one modifier or vacant slot" % [item.level,ITEMS.display_tier(ITEMS.max_tier(item.level))],Vector2(x,y+26),13,MUTED)
+	var lines:Array=[]
+	for i in item.affixes.size(): lines.append(i)
+	var counts:=ITEMS.counts(item)
+	for side in ["prefix","suffix"]:
+		if counts[side]<ITEMS.LIMITS[item.rarity]: lines.append(-1 if side=="prefix" else -2)
+	if kiln_line not in lines and not lines.is_empty(): kiln_line=lines[0]
+	for i in lines.size():
+		var index:int=lines[i]
+		var rect:=Rect2(x,y+42+i*46,510,42)
+		var label:="Vacant prefix" if index==-1 else "Vacant suffix"
+		if index>=0:
+			var affix:Dictionary=item.affixes[index]
+			label=("%s T%d  " % ["P" if affix.side=="prefix" else "S",ITEMS.display_tier(affix.tier)])+ITEMS.format_stat(affix.stat,affix.value)
+		draw_style_box(small_style,rect)
+		_fit_text(label,rect.position+Vector2(12,26),16,485,GOLD if index==kiln_line else INK)
+		if index==kiln_line: draw_rect(rect,GOLD,false,2)
+		ui_targets.append({"rect":rect,"action":"kiln_line","value":index})
+	_text("Only the selected line changes. Other rolls stay exactly as they are.",Vector2(x,y+440),13,MUTED)
+	_text("Choose a mark family",Vector2(rx,y),22,GOLD)
+	var cost:=KILN.cost(item.level)
+	var grade:=KILN.required_heat(item.level)
+	_text("Heat: %s or hotter · %d marks per recast" % [KILN.HEATS[grade],cost],Vector2(rx,y+24),14,MUTED)
+	for family in 3:
+		var rect:=Rect2(rx,y+42+family*65,500,60)
+		draw_style_box(small_style,rect)
+		_text(KILN.FAMILIES[family],rect.position+Vector2(12,25),20,KILN.COLORS[family])
+		var wallet:Array=state.kiln_marks[family]
+		_text("Ash %d  ·  Iron %d  ·  Obsidian %d" % wallet,rect.position+Vector2(12,47),13,MUTED)
+		var available:=KILN.available(state.kiln_marks,family,item.level)
+		_text("%d usable" % available,rect.position+Vector2(379,28),14,GOLD if available>=cost else MUTED)
+		if kiln_family==family: draw_rect(rect,KILN.COLORS[family],false,2)
+		ui_targets.append({"rect":rect,"action":"kiln_family","value":family})
+	var pool:=ITEMS.kiln_pool(item,kiln_line,kiln_family)
+	_text("%d possible modifiers (weighted roll)" % pool.size(),Vector2(rx,y+255),16,GOLD)
+	for i in mini(pool.size(),5):
+		var def:Dictionary=pool[i]
+		_fit_text("• "+ITEMS.STAT_LABELS[def.stat],Vector2(rx,y+278+i*19),13,485,INK)
+	if pool.size()>5: _text("…and %d others" % (pool.size()-5),Vector2(rx,y+373),12,MUTED)
+	_button(Rect2(rx,y+389,500,48),"RECAST  ·  %d %s MARKS" % [cost,KILN.FAMILIES[kiln_family]],"kiln_craft",null,in_hideout and oath_info.get("save_ok",false) and state.can_kiln(selection,kiln_line,kiln_family))
+	_fit_text("Random tier and value; original item level limits all outcomes.",Vector2(rx,y+458),12,500,MUTED)
 
 func _draw_rolls(item:Dictionary,start:Vector2)->void:
 	var rx:=start.x
@@ -787,10 +878,10 @@ func _draw_skills()->void:
 		var def:Dictionary=BOOK.ACTIVE[i]
 		var id:String=def.id
 		var owned:bool=BOOK.learned(id,state.level)
-		var row:=Rect2(x,y+15+i*40,440,38)
+		var row:=Rect2(x,y+15+i*36,440,34)
 		draw_style_box(small_style,row)
 		_fit_text(COMBAT.SKILLS[id].name,row.position+Vector2(12,19),17,268,INK if owned else MUTED)
-		_fit_text(def.desc,row.position+Vector2(12,34),12,300,MUTED)
+		_fit_text(def.desc,row.position+Vector2(12,31),12,300,MUTED)
 		_text("RANK %d" % state.skill_rank(id) if owned else "LEVEL %d" % def.level,row.position+Vector2(349,25),12,GOLD if owned else MUTED)
 		if id==state.loadout[skill_slot]: draw_rect(row,GOLD,false,2)
 		if owned: ui_targets.append({"rect":row,"action":"skill_bind","value":id})
@@ -946,7 +1037,7 @@ func _draw_oath()->void:
 	_panel(left)
 	_text("Sepulchral Loom",Vector2(x+17,y+26),23,Color("#c9a9ec"))
 	_text("%d threads • %d Binding Pages • %d vault wins" % [state.loom_threads,state.sigil_pages,state.threadless_wins],Vector2(x+17,y+52),14,MUTED)
-	_text("Every map. Weave or overcharge the loom.",Vector2(x+17,y+76),14,INK)
+	_text("40% of maps. Weave or overcharge.",Vector2(x+17,y+76),14,INK)
 	_button(Rect2(x+17,y+87,471,44),"ENTER UNWOVEN VAULT  /  6 THREADS","oath_action","threadless",in_hideout and save_ok and state.can_begin_threadless())
 	draw_line(Vector2(x+17,y+145),Vector2(x+488,y+145),BORDER)
 	_text("Bellkeeper’s Oath",Vector2(x+17,y+173),21,GOLD)
@@ -958,7 +1049,8 @@ func _draw_oath()->void:
 	_text("%d marks • %d quarries • %d victories • 45%% of maps" % [state.hunt_marks,state.hunt_kills,state.hart_wins],Vector2(x+17,y+352),14,MUTED)
 	_text("Three trail signs reveal the quarry.",Vector2(x+17,y+376),14,INK)
 	_button(Rect2(x+17,y+390,471,44),"ENTER WINTER COURT  /  4 MARKS","oath_action","hart",in_hideout and save_ok and state.can_begin_hart())
-	_fit_text("Gravefault • 35%% of maps • %d sealed" % state.fault_wins,Vector2(x+17,y+466),14,470,Color("#9ec88d"))
+	_fit_text("Gravefault • 35%% of maps • %d sealed" % state.fault_wins,Vector2(x+17,y+458),14,470,Color("#9ec88d"))
+	_fit_text("Black Kiln • every map • %d full clears · Recast via gear" % state.kiln_clears,Vector2(x+17,y+483),13,470,KILN.COLORS[0])
 	var rx:=x+525
 	_panel(Rect2(rx,y,535,500))
 	_text("LEAGUE CACHE  %d / %d" % [state.oath_cache.size(),state.CACHE_CAPACITY],Vector2(rx+16,y+31),22,GOLD)
@@ -1103,7 +1195,7 @@ func _draw_maps()->void:
 	var theme:=DUNGEONS.map_theme(state.run_seed,state.expedition+1)
 	_fit_text("T%d — %s" % [map_selection,theme.biome.name],Vector2(x+14,next+14),18,655,GOLD)
 	var can:bool=state.can_begin_map(map_selection,route_selection) and oath_info.get("save_ok",false)
-	var detail:="Loom always present • Oath 35% • Hunt 45% • Gravefault 35%" if can else ("Complete the previous tier first." if map_selection>state.map_unlocked else "No charts available; run a lower tier.")
+	var detail:="Black Kiln 100% • Loom 40% • Oath 35% • Hunt 45% • Gravefault 35%" if can else ("Complete the previous tier first." if map_selection>state.map_unlocked else "No charts available; run a lower tier.")
 	_fit_text(detail,Vector2(x+14,next+38),13,650,MUTED)
 	_button(Rect2(x+706,next,340,49),"ENTER PORTAL  /  T%d" % map_selection,"map_enter",null,can)
 

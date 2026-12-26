@@ -1,4 +1,8 @@
 extends Node3D
+const FX=preload("res://scripts/effects.gd")
+var effects:Array[MeshInstance3D]=[]
+var last_impact:=-1.0
+const MAX_EFFECTS:=42
 const GEO = preload("res://scripts/geometry.gd")
 const WORLD = preload("res://scripts/world.gd")
 const MAPS=preload("res://scripts/models/maps.gd")
@@ -13,6 +17,8 @@ const PROFILES=preload("res://scripts/models/profiles.gd")
 var active_slot:=0
 var save_blocked:=false
 const CONDITIONS = preload("res://scripts/models/conditions.gd")
+const KILN=preload("res://scripts/models/kiln.gd")
+var kiln_remaining:Array=[0,0,0]
 const BOOK=preload("res://scripts/models/skillbook.gd")
 signal hit_resolved(event:Dictionary)
 var player_conditions=CONDITIONS.new()
@@ -119,6 +125,7 @@ func _ready() -> void:
 	hud.profile_requested.connect(_switch_profile)
 	hud.oath_requested.connect(_oath_action)
 	hud.exalt_requested.connect(_exalt_skill)
+	hud.kiln_requested.connect(_craft_kiln)
 	flash_material=GEO.material(Color("#d5bd8c"),0.8)
 	bolt_material=GEO.material(Color("#ef9d53"),1.5)
 	_build_zone()
@@ -129,23 +136,23 @@ func _build_lighting() -> void:
 	var ambient:=WorldEnvironment.new()
 	var environment:=Environment.new()
 	environment.background_mode=Environment.BG_COLOR
-	environment.background_color=Color("#121617")
+	environment.background_color=Color("#131a1b")
 	environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color=Color("#c4b9a7")
-	environment.ambient_light_energy=0.62
+	environment.ambient_light_color=Color("#b8c4cb")
+	environment.ambient_light_energy=0.53
 	ambient.environment=environment
 	add_child(ambient)
 	var light:=DirectionalLight3D.new()
 	light.rotation_degrees=Vector3(-58,-32,0)
-	light.light_color=Color("#e9cda5")
-	light.light_energy=1.10
+	light.light_color=Color("#e6d7c4")
+	light.light_energy=0.96
 	light.shadow_enabled=true
 	light.directional_shadow_max_distance=42
 	add_child(light)
 	var fill:=DirectionalLight3D.new()
 	fill.rotation_degrees=Vector3(-32,146,0)
-	fill.light_color=Color("#a4a9a3")
-	fill.light_energy=0.28
+	fill.light_color=Color("#9eafc4")
+	fill.light_energy=0.31
 	add_child(fill)
 
 func _build_zone() -> void:
@@ -153,9 +160,12 @@ func _build_zone() -> void:
 		remove_child(zone)
 		zone.queue_free()
 	enemies.clear()
+	kiln_remaining=[0,0,0]
 	drops.clear()
 	projectiles.clear()
+	effects.clear()
 	combat_clock=0.0
+	last_impact=-1.0
 	cast_counts.clear()
 	repeated_logged.clear()
 	loom_active=false; loom_done=false; loom_risk=false; loom_progress=0.0; loom_wave=0; loom_remaining=0; loom_timer=0.0
@@ -200,6 +210,9 @@ func _build_zone() -> void:
 	for spawn in world.spawn_plan:
 		var enemy=ENEMY.new()
 		enemy.configure(spawn.kind,arena_level if in_arena else MAPS.area_level(state.map_tier),world.risk,spawn.get("elite",false),spawn.get("boss_style",""))
+		if spawn.has("kiln_family"):
+			enemy.mark_kiln(int(spawn.kiln_family),bool(spawn.kiln_leader))
+			kiln_remaining[int(spawn.kiln_family)]+=1
 		enemy.position=spawn.pos
 		zone.add_child(enemy)
 		enemies.append(enemy)
@@ -227,6 +240,7 @@ func _build_zone() -> void:
 	else:
 		hud.note("Defeat the guardian and clear %d foes." % world.required_kills)
 		hud.note("T%d — %s" % [state.map_tier,world.zone_name])
+		hud.note("Black Kiln: defeat the three retinues for crafting marks.")
 		if OS.is_debug_build(): print("GRAVENWAKE_MAP ",state.map_tier," ",state.route)
 	if state.refunded_tree:
 		hud.note("Disciplines rebuilt — all talent points refunded.")
@@ -251,7 +265,7 @@ func _camera_follow(weight:float) -> void:
 	# Perspective rather than parallel projection: nearby silhouettes have
 	# physical depth, distant corridors recede. No yaw keeps touch axes aligned.
 	var target:Vector3=hero.global_position+Vector3(0,0,-1.8)
-	var offset:=Vector3(0,19.0,15.5)
+	var offset:=Vector3(0,17.8,14.6)
 	camera.position=camera.position.lerp(target+offset,weight)
 	camera.look_at(camera.position-offset,Vector3.UP)
 
@@ -383,13 +397,12 @@ func _cast(action:String)->void:
 			_hit_plan(closest,plan,float(plan.first_factor) if i==0 else pow(float(plan.hop_factor),i))
 	else:
 		hero.strike(direction)
-		var color:Color={"arc":Color("#d8ba9c"),"rime":Color("#94d6ef"),"cinder":Color("#d98e54"),"maul":Color("#a59684")}.get(id,Color("#dbb891"))
-		_pulse(hero.position,float(plan.range),color)
+		_track_fx(FX.area(zone,hero.position,id,float(plan.range),direction))
 		for enemy in enemies.duplicate():
 			if _distance(hero.position,enemy.position)>float(plan.range) or not world.line_open(hero.position,enemy.position): continue
 			if id=="arc" and direction.dot(_flat_dir(hero.position,enemy.position))<=-0.1: continue
 			_hit_plan(enemy,plan)
-	if OS.is_debug_build() and id in ["rime","storm","barbs","gloam","maul","cinder","fault","censer","stormglass"]: print("GRAVENWAKE_SKILL ",id)
+	if OS.is_debug_build() and id in ["rime","storm","barbs","gloam","maul","cinder","fault","censer","stormglass","kilnspite"]: print("GRAVENWAKE_SKILL ",id)
 	if not cast_logged:
 		cast_logged=true
 		if OS.is_debug_build(): print("GRAVENWAKE_CAST")
@@ -403,15 +416,9 @@ func _cast_fault(plan:Dictionary,direction:Vector3)->void:
 		if not world.line_open(origin,at): break
 		finish=at
 	if _distance(origin,finish)<0.05: return
-	var length:=_distance(origin,finish)
 	var a:=Vector2(origin.x,origin.z)
 	var b:=Vector2(finish.x,finish.z)
-	var fx:=GEO.box(zone,Vector3(float(plan.wave_width)*1.25,0.035,length),GEO.material(Color("#b58a61"),0.40),(origin+finish)*0.5+Vector3(0,0.035,0))
-	fx.rotation.y=atan2(direction.x,direction.z)
-	fx.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var tween:=fx.create_tween()
-	tween.tween_interval(0.20)
-	tween.tween_callback(fx.queue_free)
+	_track_fx(FX.fissure(zone,origin,finish,float(plan.wave_width)))
 	var candidates:Array=[]
 	for enemy in enemies:
 		var point:=Vector2(enemy.position.x,enemy.position.z)
@@ -427,15 +434,9 @@ func _cast_field(plan:Dictionary,at:Vector3)->void:
 	var node:=Node3D.new()
 	zone.add_child(node)
 	node.position=Vector3(at.x,0.08,at.z)
-	var ring:=TorusMesh.new()
-	ring.inner_radius=float(plan.field_radius)*0.92
-	ring.outer_radius=float(plan.field_radius)
-	ring.rings=32
-	ring.ring_segments=5
-	var outline:=GEO.instance(node,ring,GEO.material(Color("#c87951"),0.6),Vector3.ZERO)
-	outline.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	GEO.cylinder(node,0.17,0.46,GEO.material(Color("#a88a56"),0.25),Vector3(0,0.25,0),8)
-	GEO.sphere(node,0.15,GEO.material(Color("#cb7958"),1.0),Vector3(0,0.6,0))
+	FX.field(node,float(plan.field_radius))
+	GEO.profile_mesh(node,[Vector2(0.30,0),Vector2(0.21,0.15),Vector2(0.27,0.32),Vector2(0.09,0.48)],GEO.material(Color("#8e6640"),0.2,0.35),Vector3.ZERO,10)
+	GEO.sphere(node,0.15,GEO.material(Color("#ff9e54"),1.0),Vector3(0,0.6,0))
 	fields.append({"node":node,"plan":plan,"remaining":plan.pulses,"timer":0.0})
 
 func _update_fields(delta:float)->void:
@@ -445,7 +446,7 @@ func _update_fields(delta:float)->void:
 		if field.timer>0: continue
 		var at:Vector3=field.node.position
 		var plan:Dictionary=field.plan
-		_pulse(at,float(plan.field_radius),Color("#d58d65"))
+		_track_fx(FX.area(zone,at,"censer",float(plan.field_radius),Vector3.FORWARD))
 		for enemy in enemies.duplicate():
 			if _distance(at,enemy.position)<=float(plan.field_radius) and world.line_open(at,enemy.position): _hit_plan(enemy,plan)
 		field.remaining-=1
@@ -471,21 +472,17 @@ func _spawn_volley(plan:Dictionary,direction:Vector3)->void:
 	var seen:Dictionary={}
 	var roaming:bool=plan.roaming
 	var count:int=mini(int(plan.projectiles),MAX_PROJECTILES)
-	var color:Color={"lance":Color("#ef9d53"),"barbs":Color("#b6caaa"),"gloam":Color("#ae80d4"),"stormglass":Color("#8ccbf9")}.get(plan.id,Color("#ef9d53"))
-	var material:=GEO.material(color,1.1 if roaming else 0.85)
 	for i in count:
 		while projectiles.size()>=MAX_PROJECTILES:
 			projectiles[0].node.queue_free()
 			projectiles.pop_front()
-		var heading:=direction.rotated(Vector3.UP,(float(i)-float(count-1)*0.5)*(0.58 if roaming else 0.18)).normalized()
+		var heading:=direction.rotated(Vector3.UP,(float(i)-float(count-1)*0.5)*(0.58 if roaming else (0.23 if plan.id=="kilnspite" else 0.18))).normalized()
 		if roaming: heading=heading.rotated(Vector3.UP,rng.randf_range(-0.13,0.13))
 		var node:=Node3D.new()
 		zone.add_child(node)
 		node.position=hero.position+Vector3(0,0.45 if roaming else 0.85,0)+heading*0.50
-		GEO.sphere(node,0.17 if roaming else 0.16,material,Vector3.ZERO).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var tail:=GEO.box(node,Vector3(0.065,0.065,0.68 if roaming else 0.8),material,Vector3(0,0,0.32))
+		FX.projectile(node,str(plan.id))
 		node.rotation.y=atan2(-heading.x,-heading.z)
-		tail.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		projectiles.append({"node":node,"direction":heading,"remaining":float(plan.duration) if roaming else float(plan.range)/float(plan.velocity),"plan":plan,"seen":seen,"pierce":int(plan.pierce)+(1 if roaming else 0),"chain":plan.chain,"factor":1.0,"phase":rng.randf_range(0,TAU),"roaming":roaming})
 
 func _update_projectiles(delta:float)->void:
@@ -582,7 +579,7 @@ func _spawn_hazard(at:Vector3,radius:float,damage:float,type:="frost")->void:
 	ring.outer_radius=radius
 	ring.rings=36
 	ring.ring_segments=5
-	var node:=GEO.instance(zone,ring,GEO.material(Color("#b393dc") if type=="void" else Color("#91cff4"),0.65),Vector3(at.x,0.10,at.z))
+	var node:=GEO.instance(zone,ring,GEO.material(Color("#b393dc") if type=="void" else (Color("#f1a151") if type=="fire" else Color("#91cff4")),0.65),Vector3(at.x,0.10,at.z))
 	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	hazards.append({"node":node,"radius":radius,"damage":damage,"type":type,"life":3.3,"timer":0.55})
 
@@ -645,6 +642,9 @@ func _hit(enemy,id:String,factor:=1.0,source:Dictionary={},snapshot:Dictionary={
 	var died:bool=_deal_enemy_damage(enemy,result.amount)
 	var dealt:float=maxf(0,before-float(enemy.hp))
 	hp=minf(stats.max_health,hp+dealt*float(attacker.get("leech",0)))
+	if dealt>0 and (result.critical or id in ["lance","gloam","kilnspite"] or combat_clock-float(last_impact)<0.0 or combat_clock-float(last_impact)>0.065):
+		last_impact=combat_clock
+		_track_fx(FX.impact(zone,enemy.position,id))
 	var damage_label: String=str(roundi(dealt))
 	if result.blocked: damage_label+=" BLOCK"
 	_float_text(enemy.position+Vector3(0,2.1,0),damage_label,Color("#ffd29c") if result.critical else Color("#dddcd4"))
@@ -664,6 +664,13 @@ func _kill(enemy)->void:
 		_kill_encounter(enemy)
 		return
 	kills+=1
+	if enemy.kiln_family>=0:
+		var family:int=enemy.kiln_family
+		kiln_remaining[family]=maxi(0,int(kiln_remaining[family])-1)
+		if kiln_remaining[family]==0 and state.claim_kiln(family):
+			world.finish_event("kiln%d" % family)
+			hud.note("Kiln retinue defeated: +%d %s %s marks." % [KILN.yield_for(state.map_tier,state.route),KILN.HEATS[KILN.heat(state.map_tier)],KILN.FAMILIES[family]])
+			if OS.is_debug_build(): print("GRAVENWAKE_KILN_CLEAR ",family)
 	var position:Vector3=enemy.position
 	var boss:bool=enemy.kind=="guardian"
 	if boss: boss_defeated=true
@@ -1047,31 +1054,20 @@ func _update_drops(delta:float) -> void:
 			_save()
 			if OS.is_debug_build(): print("GRAVENWAKE_LOOT")
 
+func _track_fx(fx:MeshInstance3D)->void:
+	for i in range(effects.size()-1,-1,-1):
+		if not is_instance_valid(effects[i]) or effects[i].is_queued_for_deletion(): effects.remove_at(i)
+	while effects.size()>=MAX_EFFECTS:
+		var oldest:MeshInstance3D=effects.pop_front()
+		if is_instance_valid(oldest): oldest.queue_free()
+	effects.append(fx)
+
 func _pulse(position:Vector3,radius:float,color:Color) -> void:
-	var ring:=TorusMesh.new()
-	ring.inner_radius=radius*0.88
-	ring.outer_radius=radius
-	ring.rings=32
-	ring.ring_segments=6
-	var fx:=GEO.instance(zone,ring,GEO.material(color,0.9),Vector3(position.x,0.15,position.z))
-	fx.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	fx.scale=Vector3(0.4,1,0.4)
-	var tween:=fx.create_tween()
-	tween.tween_property(fx,"scale",Vector3.ONE,0.17)
-	tween.tween_interval(0.06)
-	tween.tween_callback(fx.queue_free)
+	_track_fx(FX.pulse(zone,position,radius,color))
 
 func _beam(a:Vector3,b:Vector3)->void:
-	var start:=a+Vector3(0,1.05,0)
-	var end:=b+Vector3(0,1.05,0)
-	var length:=start.distance_to(end)
-	if length<0.01: return
-	var bolt:=GEO.box(zone,Vector3(0.075,0.075,length),GEO.material(Color("#f5da83"),1.8),(start+end)*0.5)
-	bolt.look_at(end,Vector3.UP)
-	bolt.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var tween:=bolt.create_tween()
-	tween.tween_interval(0.18)
-	tween.tween_callback(bolt.queue_free)
+	if a.distance_to(b)<0.01: return
+	_track_fx(FX.beam(zone,a,b))
 
 func _float_text(position:Vector3,value:String,color:Color) -> void:
 	var label:=Label3D.new()
@@ -1105,6 +1101,15 @@ func _recalculate(heal:bool=false) -> void:
 		hp=stats.max_health
 		focus=stats.max_focus
 		ward=stats.ward
+
+func _craft_kiln(index:int,line:int,family:int,item_id:String)->void:
+	if not in_hideout or transitioning or hp<=0 or save_blocked or hud.modal!="kiln" or index<0 or index>=state.inventory.size() or state.inventory[index].id!=item_id: return
+	if state.craft_kiln(index,line,family,rng):
+		hud.note("Recast complete. Other affixes preserved.")
+		hud.compare_report.clear()
+		_save()
+		if OS.is_debug_build(): print("GRAVENWAKE_KILN_CRAFT ",family," ",line)
+	else: hud.note("Recast unavailable.")
 
 func _inventory_action(action:String,index:int) -> void:
 	var result:=false
@@ -1333,6 +1338,11 @@ func _refresh_hud() -> void:
 	hud.area_level=0 if in_hideout else (arena_level if in_arena else MAPS.area_level(state.map_tier))
 	hud.near_portal=_distance(hero.position,world.gate_pos)<3.2
 	hud.oath_info={"stage":oath_stage,"remaining":oath_remaining,"banked":oath_banked,"near":_near_bell(),"safe":_bell_safe(),"countdown":oath_countdown,"done":arena_done,"phase":arena_phase,"seal":arena_shield,"save_ok":not save_blocked}
+	hud.kiln_remaining=kiln_remaining.duplicate()
+	hud.map_kiln.clear()
+	for family in world.layout.get("kiln_positions",[]).size():
+		var at:Vector3=world.layout.kiln_positions[family]
+		if kiln_remaining[family]>0: hud.map_kiln[family]=Vector2(at.x,at.z)
 	hud.hunt_info={"present":not world.layout.get("hunt_positions",[]).is_empty(),"traces":hunt_traces.size(),"quarry":is_instance_valid(hunt_quarry),"done":hunt_done}
 	hud.loom_info={"ready":_loom_ready(),"active":loom_active,"done":loom_done,"progress":loom_progress,"remaining":loom_remaining,"wave":loom_wave,"near":world.layout.has("loom_pos") and _distance(hero.position,world.layout.get("loom_pos",Vector3.INF))<3.5}
 	hud.fault_info={"present":not world.layout.get("fault_positions",[]).is_empty(),"stage":fault_stage,"remaining":fault_remaining,"done":fault_done}

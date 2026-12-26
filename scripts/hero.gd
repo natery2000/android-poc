@@ -1,4 +1,5 @@
 extends CharacterBody3D
+const ART=preload("res://scripts/sculpt.gd")
 const GEO = preload("res://scripts/geometry.gd")
 var visual: Node3D
 var sword: Node3D
@@ -55,14 +56,22 @@ func _ready() -> void:
 	GEO.profile_mesh(visual,[Vector2(0.20,0),Vector2(0.235,0.08),Vector2(0.23,0.28),Vector2(0.18,0.38),Vector2(0.06,0.46),Vector2(0,0.48)],steel,Vector3(0,1.40,0),14,0.91)
 	GEO.box(visual,Vector3(0.34,0.055,0.07),shadow,Vector3(0,1.62,-0.215))
 	GEO.box(visual,Vector3(0.055,0.29,0.08),edge,Vector3(0,1.64,-0.239))
-	GEO.cloth_panel(visual,cloth,Vector3(0,0.84,0.24),0.72,1.07,0.29)
+	ART.cloak(visual,cloth,Vector3(0,0.84,0.30),0.83,1.22,0.34)
+	# Folded shoulder mantlet and articulated armor bands make the silhouette legible.
+	for side in [-1.0,1.0]:
+		GEO.profile_mesh(visual,[Vector2(0.17,0),Vector2(0.23,0.10),Vector2(0.20,0.19),Vector2(0.055,0.26),Vector2(0,0.27)],steel,Vector3(side*0.36,1.31,0),10,1.20)
+		for band in 3:
+			GEO.box(visual,Vector3(0.25,0.057,0.30),edge,Vector3(side*0.46,0.80+band*0.10,0.0)).rotation.z=side*0.08
+		GEO.cylinder(visual,0.045,0.055,bronze,Vector3(side*0.30,1.34,0.25),6)
+		GEO.box(visual,Vector3(0.055,0.56,0.055),leather,Vector3(side*0.20,1.06,0.26)).rotation.z=side*0.24
+	# Helm central ridge and rear neck plates; viewed from above and behind.
+	GEO.profile_mesh(visual,[Vector2(0.23,0),Vector2(0.20,0.13),Vector2(0.12,0.23)],edge,Vector3(0,1.40,0.025),14,0.90)
+	GEO.box(visual,Vector3(0.052,0.17,0.40),edge,Vector3(0,1.84,0.015))
+	GEO.box(visual,Vector3(0.22,0.25,0.17),leather,Vector3(-0.24,0.65,0.20))
 	sword=Node3D.new()
 	sword.position=Vector3(0.51,0.88,-0.09)
 	visual.add_child(sword)
-	GEO.box(sword,Vector3(0.115,0.055,0.91),edge,Vector3(0,0,-0.55))
-	var tip:=GEO.cylinder(sword,0.083,0.17,edge,Vector3(0,0,-1.09),4,0.0)
-	tip.rotation.x=-PI/2
-	GEO.box(sword,Vector3(0.045,0.06,0.88),steel,Vector3(0,0.015,-0.55))
+	ART.blade(sword,Vector3(0,0,-0.13),1.12,0.09,steel,edge)
 	GEO.box(sword,Vector3(0.37,0.075,0.09),bronze,Vector3(0,0,-0.09))
 	GEO.box(sword,Vector3(0.10,0.09,0.23),leather,Vector3(0,0,0.07))
 	GEO.cylinder(sword,0.08,0.075,bronze,Vector3(0,0,0.21),6).rotation.x=PI/2

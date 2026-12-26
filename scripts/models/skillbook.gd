@@ -12,6 +12,7 @@ const ACTIVE:=[
 	{"id":"cinder","level":5,"short":"PYRE","desc":"Fire pulse around the caster."},
 	{"id":"fault","level":3,"short":"FAULT","desc":"Piercing ground fissure; up to 8 foes."},
 	{"id":"censer","level":4,"short":"VIGIL","desc":"Targeted field; 3 pulses over 1.3s."},
+	{"id":"kilnspite","level":4,"short":"KILN","desc":"3 burning iron splinters; pierce one foe."},
 	{"id":"stormglass","level":2,"short":"GLASS","desc":"Ricocheting motes; one hit per foe per cast."},
 ]
 const SUPPORTS:=[

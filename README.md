@@ -2,6 +2,20 @@
 
 An offline isometric loot-driven ARPG in Godot 4.8, with original world, terminology, assets and mechanics. The Signal Foundry prototype is preserved in `archive/signal-foundry-poc`.
 
+## Release 1.1 — The Black Kiln
+
+- **Every map:** three distinct Black Kiln retinues occupy ordinary rooms. Each has one elite Foreman and marked guards, counted as regular map monsters (no additional waves, button, waiting or cache requirement). Edge foremen leave fire patches, Bulwark foremen strike with armored slams, and Wit foremen use quick storm spells. Each cleared retinue auto-banks its own marks; minimap triangles and the HUD show outstanding packs. Retinues give one mark in T1–5, two in T6–16, plus one on Accursed routes.
+- **Focused crafting:** in the refuge, Gear → select an unequipped Fine/Rare/Mythic item → Black Kiln. Choose a specific existing prefix/suffix or a vacant slot, then choose Edge (damage/crit/ailments), Bulwark (defense/recovery) or Wit (skill/speed/resource scaling). A weighted random affix in that family is rolled within the original item's side, level and slot restrictions. Other explicit modifiers, rarity, base, implicit and identity remain exactly intact. The same affix may be rerolled; no guaranteed T1, uniques excluded. Costs 2–6 marks. Ash from T1–5 supports iLvl1–7; Iron from T6–10 supports iLvl1–12; Obsidian from T11–16 supports all levels. Higher grades may pay lower costs; lowest eligible grade used first. No new pinnacle boss. Sepulchral Loom is now a 40% legacy encounter. Oath 35%, Hunt 45%, Gravefault 35%.
+- **Kilnspite (level 4):** three burning iron splinters with one intrinsic pierce, 72% fire/28% physical, 11 focus and 1.12s cooldown. Shared per-cast hit ledger prevents projectile shotgunning. Scales with cast speed, fire/physical/spell/projectile damage, crit, added damage, projectile count/speed/pierce/chain and ailments; compatible with Fan, Needle, Momentum, Affliction, Weight and similar supports. Initial balance needs real playtesting.
+- **Spell art:** new additive gradient meshes for crescent cleave, impact fracture, ice spikes, pyre flames, forked chain lightning, individual projectile silhouettes, ground fissure and vigil sigils. No dynamic spell lights; 42 transient meshes, 96 projectiles, shared projectile mesh/material cache. Visuals never consume simulation RNG. Enemy warning/attack mechanics remain authoritative.
+- **Art kit:** original folded cloaks, beveled shields, ridged blades and asymmetric armor; pointed stone arches, tombs, dead trees, weapon racks, barrels, furnaces, crystal outcrops and Kiln stations. More muted masonry, ground below the map boundary, and slightly closer perspective camera. Props stay cosmetic/non-colliding and static material batching remains. Compatibility renderer preserved; actual frame rate on phones and art readability require player feedback.
+- **Pinnacles:** Bellkeeper, Hart, Threadless gain 50% more maximum life than 1.0.2; phase percentages, damage and reward tables unchanged.
+- Android versionCode 11 (1.1.0), save schema 9. Migrates schema 1–8, preserves equipment, profiles, maps, past currencies and earned progress; new wallet starts empty. Same app ID and permanent APK certificate.
+
+### Google Play readiness (future milestone)
+
+Keep the existing APK pipeline until a closed beta is authorized. Create a Play Console account, separately verify current target SDK and 16 KB native-library alignment, produce a signed release AAB, plan Play App Signing with the existing certificate if retaining sideload upgrade compatibility, and conduct device testing for performance, save migration and lifecycle/resume. Prepare an original store listing, icon/screenshots, content rating, privacy policy and matching Data safety declaration. No public publishing or monetization is initiated by this release.
+
 ## Hotfix 1.0.2
 
 - All three pinnacle bosses have ten times their previous maximum life. Their damage, attack cadence, defenses, arena level and reward tables are unchanged. Bellkeeper and Threadless still have their two proportional phase gates.

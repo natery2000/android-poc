@@ -1,4 +1,5 @@
 extends SceneTree
+const KILN=preload("res://scripts/models/kiln.gd")
 const ITEMS=preload("res://scripts/models/items.gd")
 const DUNGEONS=preload("res://scripts/models/dungeons.gd")
 func _initialize() -> void:
@@ -30,6 +31,31 @@ func _render() -> void:
 	if not await _capture("res://build/preview-item.png"):
 		quit(1)
 		return
+	# Actual touch flow to choose and recast an existing modifier.
+	var original:Dictionary=scene.state.inventory[0].duplicate(true)
+	for family in 3: scene.state.kiln_marks[family]=[5,10,10]
+	var pressed:=false
+	for target in scene.hud.ui_targets.duplicate():
+		if target.action=="kiln_open":
+			scene.hud._press(target.rect.get_center(),0)
+			pressed=true
+			break
+	if not pressed or scene.hud.modal!="kiln":
+		printerr("Kiln crafting button unavailable")
+		quit(1);return
+	scene.hud.kiln_family=KILN.family(original.affixes[0].stat)
+	var wallet_before:int=scene.state.kiln_marks[scene.hud.kiln_family][2]
+	if not await _capture("res://build/preview-kiln.png"): quit(1);return
+	pressed=false
+	for target in scene.hud.ui_targets.duplicate():
+		if target.action=="kiln_craft":
+			scene.hud._press(target.rect.get_center(),0)
+			pressed=true
+			break
+	if not pressed or scene.state.kiln_marks[scene.hud.kiln_family][2]!=wallet_before-KILN.cost(original.level) or scene.state.inventory[0].affixes.slice(1)!=original.affixes.slice(1):
+		printerr("Kiln touch craft transaction failed")
+		quit(1);return
+	scene.hud._close_modal()
 	scene.hud.compare_mode=true
 	if not await _capture("res://build/preview-compare.png"):
 		quit(1)
@@ -104,6 +130,29 @@ func _render() -> void:
 	if not await _capture("res://build/preview-dungeon.png"):
 		quit(1)
 		return
+	# Fight preview: captured from the actual cast and a marked retinue.
+	scene.set_physics_process(false)
+	scene.state.bind_skill(0,"kilnspite")
+	scene.state.bind_skill(2,"rime")
+	scene.state.bind_skill(3,"storm")
+	scene.hero.position=scene.world.safe_spawn(scene.world.layout.kiln_positions[0]+Vector3(0,0,3.1),scene.world.layout.kiln_positions[0])
+	scene.focus=scene.stats.max_focus
+	scene.cooldowns.clear()
+	scene._camera_follow(1.0)
+	Engine.time_scale=0.015
+	scene._cast("arc")
+	scene._update_projectiles(0.065)
+	scene._refresh_hud()
+	if scene.projectiles.is_empty() or not await _capture("res://build/preview-kiln-combat.png"): quit(1);return
+	scene.focus=scene.stats.max_focus
+	scene._cast("rime")
+	scene.focus=scene.stats.max_focus
+	scene._cast("storm")
+	scene._refresh_hud()
+	if scene.effects.is_empty() or not await _capture("res://build/preview-spells.png"): quit(1);return
+	Engine.time_scale=1.0
+	for projectile in scene.projectiles: projectile.node.queue_free()
+	scene.projectiles.clear()
 	# A real Gravefault clear reveals the next linked nest, not a random marker.
 	scene.set_physics_process(false)
 	for enemy in scene.enemies:
@@ -202,7 +251,7 @@ func _render() -> void:
 	await scene._go_home()
 	scene.hud.modal="maps"
 	scene.state.grant_chart(4,1)
-	while DUNGEONS.map_theme(scene.state.run_seed,scene.state.expedition+1).biome.id!="keep": scene.state.run_seed+=1
+	while DUNGEONS.map_theme(scene.state.run_seed,scene.state.expedition+1).biome.id!="keep" or not DUNGEONS.league_flags(scene.state.run_seed,4,scene.state.expedition+1).loom: scene.state.run_seed+=1
 	scene._enter_map(4,0)
 	for i in 3: await process_frame
 	if not await _capture("res://build/preview-keep.png"):

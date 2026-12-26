@@ -1,4 +1,5 @@
 extends SceneTree
+const KILN=preload("res://scripts/models/kiln.gd")
 const ITEMS=preload("res://scripts/models/items.gd")
 const CHARACTER=preload("res://scripts/models/character.gd")
 const TALENTS=preload("res://scripts/models/talents.gd")
@@ -103,6 +104,54 @@ func _run()->void:
 				var refined:=ITEMS.craft(with_mod,"refine",a)
 				check(ITEMS.valid(refined) and refined.level==ilvl and refined.affixes[0].tier==mod.tier and refined.affixes[0].id==mod.id,"Refine preserves source ilvl and tier")
 
+	# Every forge family obeys same-side replacement and source item gates,
+	# preserves untouched lines exactly and never spends on invalid recipes.
+	var kiln_char=CHARACTER.new()
+	kiln_char.initialize(5601)
+	check(kiln_char.begin_map(1,0),"kiln expedition starts")
+	check(kiln_char.claim_kiln(0) and not kiln_char.claim_kiln(0) and kiln_char.kiln_marks[0]==[1,0,0],"each retinue banks once")
+	check(kiln_char.claim_kiln(1) and kiln_char.claim_kiln(2) and kiln_char.kiln_clears==1,"full three-pack clear recorded")
+	var v8:Dictionary=kiln_char.to_dict().duplicate(true)
+	v8.version=8
+	var migrated_kiln=CHARACTER.new()
+	check(migrated_kiln.restore(v8) and migrated_kiln.kiln_marks==KILN.marks() and migrated_kiln.equipment==kiln_char.equipment,"v8 migration initializes kiln, preserves gear")
+	var restored_kiln=CHARACTER.new()
+	check(restored_kiln.restore(kiln_char.to_dict()) and restored_kiln.kiln_marks==kiln_char.kiln_marks and not restored_kiln.claim_kiln(2),"persisted currency and no duplicate claim")
+	for family in 3:
+		kiln_char.kiln_marks[family]=[100,0,0]
+	for ilvl in [1,7,8,12,13,18]:
+		for base in ["rift_staff","sages_lantern","bulwark","blood_band"]:
+			var sample:=ITEMS.roll(a,ilvl,3,base)
+			for line in range(-2,sample.affixes.size()):
+				for family in 3:
+					var pool:=ITEMS.kiln_pool(sample,line,family)
+					var crafted:=ITEMS.kiln_craft(sample,line,family,a)
+					if pool.is_empty():
+						check(crafted.is_empty(),"empty kiln pool never destroys item")
+						continue
+					check(ITEMS.valid(crafted) and crafted.level==sample.level and crafted.base_id==sample.base_id and crafted.id==sample.id and crafted.implicit==sample.implicit,"kiln preserves identity and source level")
+					var changed:Dictionary=crafted.affixes[line if line>=0 else -1]
+					check(KILN.family(changed.stat)==family and changed.tier<=ITEMS.max_tier(ilvl) and changed.side==(sample.affixes[line].side if line>=0 else ("prefix" if line==-1 else "suffix")),"only eligible family, side and tier")
+					for j in sample.affixes.size():
+						if j!=line: check(crafted.affixes[j]==sample.affixes[j],"unselected affixes exactly preserved")
+	var kiln_high:=ITEMS.roll(a,18,2,"rift_staff")
+	kiln_high.affixes.clear();kiln_high=ITEMS.rebuild(kiln_high)
+	check(kiln_char.pickup(kiln_high),"high ilvl craft fixture")
+	check(not kiln_char.can_kiln(0,-1,0),"low heat cannot craft endgame")
+	var unchanged:Dictionary=kiln_char.to_dict().duplicate(true)
+	check(not kiln_char.craft_kiln(0,-1,0,a) and kiln_char.to_dict()==unchanged,"invalid craft leaves wallet and item intact")
+	kiln_char.kiln_marks[0][2]=10
+	check(kiln_char.craft_kiln(0,-1,0,a) and kiln_char.kiln_marks[0]==[100,0,5] and kiln_char.inventory[0].affixes.size()==1,"exactly five high heat marks, adds one prefix")
+	check(KILN.required_heat(7)==0 and KILN.required_heat(8)==1 and KILN.required_heat(12)==1 and KILN.required_heat(13)==2,"heat groups include boss +2 drops")
+	var unique_kiln:=ITEMS.roll(a,14,4,"u_codex")
+	check(ITEMS.kiln_pool(unique_kiln,-1,0).is_empty(),"unique protected from kiln")
+	var kp:=COMBAT.profile("kilnspite",STATS.DEFAULTS)
+	var kstats:=STATS.DEFAULTS.duplicate()
+	kstats.projectile_count=2;kstats.projectile_speed_inc=0.30;kstats.cast_speed=0.30;kstats.fire_inc=0.5;kstats.spell_inc=0.2;kstats.spell_crit_chance=0.10
+	var boosted:=COMBAT.profile("kilnspite",kstats,BOOK.descriptors(["needle","fan","affliction"]))
+	check(kp.projectiles==3 and kp.pierce==1 and not kp.roaming and kp.packet.has("fire") and kp.packet.has("physical"),"Kilnspite native fire/physical spell fan with pierce")
+	check(boosted.projectiles==7 and boosted.pierce==3 and boosted.velocity>kp.velocity and boosted.cooldown<kp.cooldown and boosted.ailment>kp.ailment and boosted.source.crit_chance>kp.source.crit_chance,"Kilnspite spell scaling vectors and links")
+
 	var c=CHARACTER.new()
 	c.initialize(83)
 	check(c.stats().power==20,"starter weapon retained")
@@ -176,7 +225,7 @@ func _run()->void:
 	var migrated=CHARACTER.new()
 	check(migrated.restore(old_save),"v1 legacy save migrates")
 	check(migrated.equipment.weapon.id=="old-weapon" and near(migrated.equipment.weapon.stats.power,19.1),"legacy roll preserved")
-	check(migrated.level==8 and migrated.map_tier==4 and migrated.map_unlocked==4 and migrated.chart_count(4)==2 and migrated.dust==23 and migrated.allocated.is_empty() and migrated.points==8 and migrated.refunded_tree and migrated.to_dict().version==8,"legacy progression preserved")
+	check(migrated.level==8 and migrated.map_tier==4 and migrated.map_unlocked==4 and migrated.chart_count(4)==2 and migrated.dust==23 and migrated.allocated.is_empty() and migrated.points==8 and migrated.refunded_tree and migrated.to_dict().version==9,"legacy progression preserved")
 	var bad:=c.to_dict().duplicate(true)
 	bad.inventory[0].stats.power=999
 	var old_dust:int=loaded.dust
@@ -260,9 +309,14 @@ func _run()->void:
 			check(map.rooms[-2]==map.boss_room and map.rooms[-1]==map.exit_room and map.edges[-1]==[map.boss_room,map.exit_room],"guardian immediately precedes exit")
 			check(map.edges.filter(func(e): return map.exit_room in e).size()==1 and map.edges.filter(func(e): return map.boss_room in e).size()==2,"exit leaf accessible only through guardian")
 			check(map.oath_room not in [map.boss_room,map.exit_room,DUNGEONS.START_ROOM],"bell in ordinary room")
-			check(map.has("oath_pos")==map.league_flags.oath and map.league_flags.loom and map.tiles.has(DUNGEONS.tile_at(map.loom_pos)),"optional bell and guaranteed reachable loom")
+			check(map.has("oath_pos")==map.league_flags.oath and map.has("loom_pos")==map.league_flags.loom and (not map.league_flags.loom or map.tiles.has(DUNGEONS.tile_at(map.loom_pos))),"optional bell and optional reachable loom")
 			check(map.hunt_positions.size()==(3 if map.league_flags.hunt else 0),"optional hunt cadence")
 			check(map.fault_positions.size()==(3 if map.league_flags.gravefault else 0),"optional gravefault cadence")
+			check(map.kiln_rooms.size()==3 and map.kiln_positions.size()==3 and map.league_flags.kiln,"current league present in every map")
+			for family in 3:
+				var kiln_pack:Array=map.spawn.filter(func(row): return row.get("kiln_family",-1)==family)
+				check(map.kiln_rooms[family] not in [DUNGEONS.START_ROOM,map.boss_room,map.exit_room] and map.tiles.has(DUNGEONS.tile_at(map.kiln_positions[family])),"kiln site ordinary reachable room")
+				check(kiln_pack.size()>=4 and kiln_pack.all(func(row): return row.room==map.kiln_rooms[family]) and kiln_pack.filter(func(row): return row.kiln_leader and row.elite).size()==1,"kiln pack marked with one elite foreman")
 			check(map.room_shapes.size()==map.rooms.size(),"varied room footprint catalog")
 			themes[map.biome.id]=true
 			if map.geometry.is_empty():
@@ -288,7 +342,7 @@ func _run()->void:
 				check(fault_path[0].distance_to(map.fault_positions[i])<0.12 and fault_path[-1].distance_to(map.fault_positions[i+1])<0.12,"fault vein joins node centers")
 				for point in fault_path:
 					check(DUNGEONS.line_open(map.tiles,point,point) if map.geometry.is_empty() else Geometry2D.is_point_in_polygon(Vector2(point.x,point.z),map.geometry),"fault channel on real walkable floor")
-			for pos in map.fault_positions: check(map.tiles.has(DUNGEONS.tile_at(pos)) and pos!=map.loom_pos,"fault sites reachable")
+			for pos in map.fault_positions: check(map.tiles.has(DUNGEONS.tile_at(pos)) and pos!=map.get("loom_pos",Vector3.INF),"fault sites reachable")
 			for pos in map.hunt_positions: check(pos!=map.get("oath_pos",Vector3.INF) and map.tiles.has(DUNGEONS.tile_at(pos)),"hunt trail on ordinary floor separate from bell")
 			check(map.required==ceili(map.spawn.size()*0.75) and map.spawn.size()<=100,"clear requirement and enemy budget")
 			distinct[str(map.rooms)+str(map.edges)]=true
@@ -329,14 +383,14 @@ func _run()->void:
 		var expedition:=sample+1
 		var layout_base:=DUNGEONS.generate(79123+sample*53,1,expedition,0)
 		var layout_high:=DUNGEONS.generate(79123+sample*53,16,expedition,2)
-		for layout_key in ["biome","rooms","edges","room_shapes","room_centers","geometry","tiles","edge_paths","start","gate","boss_room","exit_room","exit_dir","exit_lock","league_flags","loom_pos","hunt_positions","fault_rooms","fault_paths","layout_style"]:
-			check(layout_base[layout_key]==layout_high[layout_key],"layout unchanged by tier and route: "+layout_key)
+		for layout_key in ["biome","rooms","edges","room_shapes","room_centers","geometry","tiles","edge_paths","start","gate","boss_room","exit_room","exit_dir","exit_lock","league_flags","kiln_rooms","kiln_positions","loom_pos","hunt_positions","fault_rooms","fault_paths","layout_style"]:
+			check(layout_base.get(layout_key)==layout_high.get(layout_key),"layout unchanged by tier and route: "+layout_key)
 		check(layout_high.spawn.size()>layout_base.spawn.size() and layout_high.risk.health>layout_base.risk.health,"difficulty and density still scale independently")
-	var appearances:Dictionary={"oath":0,"hunt":0,"gravefault":0,"loom":0}
+	var appearances:Dictionary={"oath":0,"hunt":0,"gravefault":0,"loom":0,"kiln":0}
 	for i in 1000:
 		var flags:=DUNGEONS.league_flags(71911+i*337,i%16+1,i)
 		for key in appearances: appearances[key]+=int(flags[key])
-	check(abs(appearances.oath-350)<60 and abs(appearances.hunt-450)<60 and abs(appearances.gravefault-350)<60 and appearances.loom==1000,"league cadence statistical sanity")
+	check(abs(appearances.oath-350)<60 and abs(appearances.hunt-450)<60 and abs(appearances.gravefault-350)<60 and abs(appearances.loom-400)<60 and appearances.kiln==1000,"league cadence statistical sanity")
 	var spell_stats:=STATS.DEFAULTS.duplicate()
 	spell_stats.projectile_speed_inc=0.5;spell_stats.duration_inc=0.5;spell_stats.projectile_count=2;spell_stats.spell_crit_chance=0.12
 	var mote:=COMBAT.profile("stormglass",spell_stats,BOOK.descriptors(["fan","momentum","enduring"]))
@@ -579,6 +633,13 @@ func _run()->void:
 	await process_frame
 	await process_frame
 	check(not scene.in_hideout and scene.state.map_tier==1 and scene.enemies.size()>25,"real hideout portal to large T1 map")
+	for family in 3:
+		var foreman=scene.enemies.filter(func(e): return e.kiln_family==family and e.kiln_leader)[0]
+		foreman._prepare_attack(scene.hero.position,Vector3.FORWARD)
+		foreman._prepare_attack(scene.hero.position,Vector3.FORWARD)
+		check(foreman.strike_type==["fire","physical","storm"][family] and foreman.strike_hazard==(family==0),"retinue foremen implement distinct telegraphed patterns")
+		foreman.windup=0;foreman.recovery=0;foreman.telegraph.visible=false
+
 	for e in scene.enemies: check(scene._distance(e.position,scene.world.start_pos)>=10.0,"map safe spawn radius")
 	var enemy=scene.enemies[0]
 	enemy.position=scene.hero.position+Vector3(0,0,-2)
@@ -713,6 +774,18 @@ func _run()->void:
 	for projectile in scene.projectiles: projectile.remaining=0.001
 	scene._update_projectiles(0.01)
 	check(scene.projectiles.is_empty(),"stormglass expires after lifetime")
+	scene.state.bind_skill(2,"kilnspite")
+	scene.state.links["kilnspite"]=[]
+	scene.cooldowns.clear();scene.focus=scene.stats.max_focus
+	test_target.hp=1000;second.hp=1000
+	test_target.position=scene.hero.position+Vector3(0,0,-2)
+	second.position=scene.hero.position+Vector3(0,0,-4)
+	scene._cast("rime")
+	check(scene.projectiles.size()==3 and scene.projectiles[0].pierce==1 and scene.projectiles[0].plan.id=="kilnspite","live Kilnspite three splinters")
+	for i in 50: scene._update_projectiles(1.0/60.0)
+	check(test_target.hp<1000 and second.hp<1000 and test_target.hp>850,"live splinters hit two enemies but do not shotgun one target")
+	for projectile in scene.projectiles: projectile.node.queue_free()
+	scene.projectiles.clear()
 	scene.stats.ward=25.0
 	scene.ward=25.0
 	var health:float=scene.hp
@@ -732,6 +805,8 @@ func _run()->void:
 		e.hp=0.1
 		scene._hit(e,"lance")
 	check(scene.gate_open and scene.enemies.is_empty(),"map gate opens")
+	check(scene.kiln_remaining==[0,0,0] and scene.state.kiln_claimed==7 and scene.state.kiln_clears==1,"live full clear automatically finishes retinues")
+	for family in 3: check(scene.state.kiln_marks[family][0]==1 and not scene.world.event_markers["kiln%d" % family].visible,"kiln currency and marker updated without click")
 	check(scene._can_teleport_end(),"full clear unlocks teleport")
 	var full_clear_drops:int=scene.drops.size()
 	scene._teleport_end()
@@ -746,7 +821,7 @@ func _run()->void:
 	scene.hud.modal="maps"
 	while true:
 		var flags:=DUNGEONS.league_flags(scene.state.run_seed,2,2)
-		if flags.oath and flags.hunt and flags.gravefault and DUNGEONS.map_theme(scene.state.run_seed,2).style>=0: break
+		if flags.oath and flags.hunt and flags.gravefault and flags.loom and DUNGEONS.map_theme(scene.state.run_seed,2).style>=0: break
 		scene.state.run_seed+=1
 	scene._enter_map(2,2)
 	check(scene.hud.modal=="loading" and scene.transitioning,"map entry acknowledges loading")
@@ -864,7 +939,7 @@ func _run()->void:
 	await process_frame
 	check(scene.in_arena and not scene.in_hideout and scene.world.arena_mode and scene.state.oath_seals==0 and scene.state.expedition==exp,"Belfry enters directly from refuge")
 	var pinnacle=scene.arena_boss
-	check(pinnacle!=null and pinnacle.boss_style=="bellkeeper" and near(pinnacle.max_hp,145.0*(1.0+0.20*(scene.arena_level-1))*42.0),"pinnacle boss distinct stats")
+	check(pinnacle!=null and pinnacle.boss_style=="bellkeeper" and near(pinnacle.max_hp,145.0*(1.0+0.20*(scene.arena_level-1))*63.0),"pinnacle boss distinct stats")
 	if pinnacle!=null:
 		pinnacle._prepare_attack(scene.hero.position,Vector3.FORWARD)
 		var radius1:float=pinnacle.strike_radius
@@ -895,7 +970,7 @@ func _run()->void:
 	await process_frame
 	check(scene.in_arena and scene.arena_kind=="hart" and scene.state.hunt_marks==0 and scene.arena_level==10,"Winter Court portal consumes marks")
 	var hart=scene.arena_boss
-	check(hart!=null and hart.boss_style=="hart" and near(hart.max_hp,145.0*(1.0+0.20*(scene.arena_level-1))*39.0),"Hart tenfold life")
+	check(hart!=null and hart.boss_style=="hart" and near(hart.max_hp,145.0*(1.0+0.20*(scene.arena_level-1))*58.5),"Hart 15x life")
 	if hart!=null:
 		hart._prepare_attack(Vector3(0,0,-2),Vector3.FORWARD)
 		hart._prepare_attack(Vector3(0,0,-2),Vector3.FORWARD)
@@ -925,7 +1000,7 @@ func _run()->void:
 	await process_frame
 	check(scene.in_arena and scene.arena_kind=="threadless" and scene.state.loom_threads==0,"Vault portal consumes six threads")
 	var threadless=scene.arena_boss
-	check(threadless!=null and near(threadless.max_hp,145.0*(1.0+0.20*(scene.arena_level-1))*46.0),"Threadless tenfold life")
+	check(threadless!=null and near(threadless.max_hp,145.0*(1.0+0.20*(scene.arena_level-1))*69.0),"Threadless 15x life")
 	for phase in range(1,3):
 		check(not scene._deal_enemy_damage(threadless,999999) and threadless.shielded and scene.arena_phase==phase,"Threadless tethers block phase skip")
 		for e in scene.enemies.duplicate():
@@ -951,6 +1026,19 @@ func _run()->void:
 	scene.hud.modal="oath"
 	scene._oath_action("claim_all",-1)
 	check(scene.state.oath_cache.is_empty() and scene.state.inventory.size()==12,"live claim all action collects cache across both pages")
+	var craft_item:=ITEMS.roll(a,8,2,"rift_staff")
+	craft_item.affixes.clear();craft_item=ITEMS.rebuild(craft_item)
+	check(scene.state.pickup(craft_item),"kiln UI item fixture")
+	var item_idx:int=scene.state.inventory.size()-1
+	scene.state.kiln_marks[0]=[0,10,0]
+	scene.hud.modal="kiln"
+	scene.hud.selection=item_idx
+	scene.hud.kiln_item_id=craft_item.id
+	scene._craft_kiln(item_idx,-1,0,"wrong")
+	check(scene.state.inventory[item_idx].affixes.is_empty() and scene.state.kiln_marks[0][1]==10,"stale kiln selection rejected")
+	scene._craft_kiln(item_idx,-1,0,craft_item.id)
+	check(scene.state.inventory[item_idx].affixes.size()==1 and scene.state.kiln_marks[0][1]==7,"live hideout recast executes transaction")
+
 	scene.queue_free()
 	await process_frame
 	print("GRAVENWAKE TESTS: ",checks-failures,"/",checks," passed")

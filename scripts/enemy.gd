@@ -1,7 +1,8 @@
 extends CharacterBody3D
+const ART=preload("res://scripts/sculpt.gd")
 const GEO = preload("res://scripts/geometry.gd")
 const CONDITIONS = preload("res://scripts/models/conditions.gd")
-const PINNACLE_LIFE_MULTIPLIER:=10.0
+const PINNACLE_LIFE_MULTIPLIER:=15.0
 var conditions=CONDITIONS.new()
 var defenses:Dictionary={}
 var offense:Dictionary={}
@@ -27,6 +28,9 @@ var trigger_dist := 10.0
 var jiggle := 0.0
 var elite:=false
 var encounter:="normal"
+var kiln_family:=-1
+var kiln_leader:=false
+const KILN=preload("res://scripts/models/kiln.gd")
 var shielded:=false
 var seal_visual:MeshInstance3D
 var boss_style:=""
@@ -122,6 +126,28 @@ func configure(type: String,depth: int,risk:Dictionary={},is_elite:bool=false,st
 		tint=tint.lightened(0.12)
 	hp=max_hp
 
+func mark_kiln(family:int,leader:bool)->void:
+	kiln_family=family
+	kiln_leader=leader
+	label_name=KILN.FAMILIES[family]+(" Foreman" if leader else " Retainer")
+	if leader:
+		max_hp*=1.45
+		attack_damage*=1.12
+	else: max_hp*=1.10
+	match family:
+		0:
+			attack_type="fire"
+			attack_damage*=1.04
+			if leader: reach=3.8
+		1:
+			defenses.armor=float(defenses.get("armor",0))*1.35+4
+			defenses.block=minf(0.20,float(defenses.get("block",0))+0.05)
+		2:
+			speed*=1.15
+			if leader: reach=4.4
+	hp=max_hp
+	tint=tint.lerp(KILN.COLORS[family],0.25)
+
 func _ready() -> void:
 	collision_layer=2
 	collision_mask=1
@@ -151,7 +177,7 @@ func _ready() -> void:
 		GEO.box(visual,Vector3(0.31,0.075,0.06),dark,Vector3(0,1.51,-0.193))
 		GEO.box(visual,Vector3(0.19,0.10,0.12),bone,Vector3(0,1.33,-0.09))
 		GEO.profile_mesh(visual,[Vector2(0.25,0),Vector2(0.24,0.17),Vector2(0.14,0.30),Vector2(0,0.36)],dark,Vector3(0,1.55,0.03),12,0.85)
-		GEO.cloth_panel(visual,body,Vector3(0,0.80,0.23),0.62,0.99,0.22)
+		ART.cloak(visual,body,Vector3(0,0.80,0.26),0.72,1.09,0.23)
 		for side in [-1.0,1.0]:
 			GEO.sphere(visual,0.032,glow,Vector3(side*0.086,1.51,-0.232))
 			GEO.cylinder(visual,0.10,0.62,dark,Vector3(side*0.16,0.34,0),7,0.13)
@@ -159,15 +185,18 @@ func _ready() -> void:
 			var arm:=GEO.cylinder(visual,0.095,0.58,body,Vector3(side*0.40,0.97,-0.02),6,0.14)
 			arm.rotation.z=side*0.21
 			GEO.box(visual,Vector3(0.20,0.14,0.30),iron,Vector3(side*0.33,1.23,0))
+		for side in [-1.0,1.0]:
+			GEO.profile_mesh(visual,[Vector2(0.16,0),Vector2(0.22,0.09),Vector2(0.17,0.18),Vector2(0.045,0.26)],iron,Vector3(side*0.33,1.24,0),9,1.08)
+			for j in 2: GEO.box(visual,Vector3(0.16,0.047,0.25),bone,Vector3(side*0.39,0.90+j*0.10,0))
 		if kind=="caster":
 			GEO.profile_mesh(visual,[Vector2(0.42,0),Vector2(0.31,0.37),Vector2(0.23,0.64)],body,Vector3(0,0.16,0),12,0.78)
 			GEO.cylinder(visual,0.038,1.77,dark,Vector3(0.50,0.91,-0.08),7)
 			GEO.cylinder(visual,0.15,0.27,GEO.material(Color("#9f91b5"),0.65),Vector3(0.50,1.83,-0.08),5,0.02)
 		elif kind in ["guardian","warden","brute"]:
 			GEO.box(visual,Vector3(0.72,0.13,0.52),iron,Vector3(0,1.23,0.04))
-			GEO.box(visual,Vector3(0.12,0.08,1.1),iron,Vector3(0.50,0.85,-0.43))
+			ART.blade(visual,Vector3(0.50,0.85,0),1.18,0.10,iron,bone)
 			GEO.box(visual,Vector3(0.36,0.09,0.08),iron,Vector3(0.50,0.85,0))
-			GEO.box(visual,Vector3(0.50,0.65,0.15),body,Vector3(-0.46,0.89,-0.16)).rotation.y=0.20
+			ART.shield(visual,Vector3(-0.46,0.89,-0.16),body,iron,1.14).rotation.y=0.20
 		elif kind=="marksman":
 			var bow:=GEO.cylinder(visual,0.06,1.35,dark,Vector3(0.46,0.90,-0.10),6)
 			bow.rotation.z=0.20
@@ -203,10 +232,19 @@ func _ready() -> void:
 			for j in 5:
 				var a:=TAU*j/5.0
 				GEO.cylinder(visual,0.075,0.58,thread,Vector3(cos(a)*0.27,1.95,sin(a)*0.27),6,0.0)
-			GEO.cloth_panel(visual,body,Vector3(0,0.84,0.33),0.90,1.26,0.32)
+			ART.cloak(visual,body,Vector3(0,0.84,0.34),0.96,1.26,0.35)
 		if elite:
 			var badge:=GEO.material(Color("#d9ab62"),0.5)
 			GEO.box(visual,Vector3(0.64,0.13,0.40),badge,Vector3(0,1.27,0))
+	if kiln_family>=0:
+		var seal:=GEO.material(KILN.COLORS[kiln_family],0.55,0.3)
+		GEO.profile_mesh(visual,[Vector2(0.26,0),Vector2(0.40,0.12),Vector2(0.33,0.22)],seal,Vector3(0,1.22,0),8,0.75)
+		if kiln_leader:
+			for side in [-1.0,1.0]:
+				GEO.cylinder(visual,0.12,0.55,seal,Vector3(side*0.35,1.56,0),7,0.025).rotation.z=side*0.30
+		var mark:=TorusMesh.new()
+		mark.inner_radius=0.61; mark.outer_radius=0.70; mark.rings=16; mark.ring_segments=4
+		GEO.instance(self,mark,seal,Vector3(0,0.085,0)).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	GEO.batch_visuals(visual)
 	var ring:=TorusMesh.new()
 	ring.inner_radius=attack_radius-0.12
@@ -356,6 +394,15 @@ func _prepare_attack(target:Vector3,dir:Vector3)->void:
 			windup*=0.78
 			strike_radius*=1.12
 			strike_damage*=1.12
+	if kiln_leader:
+		match kiln_family:
+			0:
+				aimed=true; strike_spell=true; strike_type="fire"
+				strike_radius=1.8; windup=0.90; strike_hazard=attack_cycle%2==0
+			1:
+				aimed=false; strike_type="physical"; strike_radius=2.75; windup=1.05
+			2:
+				aimed=true; strike_spell=true; strike_type="storm"; strike_radius=1.50; windup=0.67
 	target_pos=target if aimed else position+dir.normalized()*0.85
 	var ring:=telegraph.mesh as TorusMesh
 	if strike_radius>ring.outer_radius:

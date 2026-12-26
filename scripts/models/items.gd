@@ -1,4 +1,5 @@
 extends RefCounted
+const KILN=preload("res://scripts/models/kiln.gd")
 const STATS = preload("res://scripts/models/stats.gd")
 const SLOTS := ["weapon","offhand","head","armor","hands","feet","charm","ring"]
 const BASES := [
@@ -268,6 +269,36 @@ static func craft(item:Dictionary,action:String,rng:RandomNumberGenerator)->Dict
 			while result.affixes.size()<desired:
 				if not _append_affix(result,rng): break
 		_: return {}
+	return rebuild(result)
+
+# Target one explicit line (index >= 0), or add to a vacant prefix (-1)
+# / suffix (-2). All nonselected affixes, tier rolls and identity survive.
+static func kiln_pool(item:Dictionary,line:int,family:int)->Array[Dictionary]:
+	if family<0 or family>=3 or int(item.get("rarity",0)) not in [1,2,3] or line< -2 or line>=item.affixes.size(): return []
+	var candidate:=item.duplicate(true)
+	var side:="prefix" if line==-1 else "suffix"
+	if line>=0:
+		side=candidate.affixes[line].side
+		candidate.affixes.remove_at(line)
+	return eligible(candidate).filter(func(def): return def.side==side and KILN.family(def.stat)==family)
+
+static func kiln_craft(item:Dictionary,line:int,family:int,rng:RandomNumberGenerator)->Dictionary:
+	if not valid(item): return {}
+	var pool:=kiln_pool(item,line,family)
+	if pool.is_empty(): return {}
+	var sum:=0
+	for def in pool: sum+=int(def.weight)
+	var draw:=rng.randi_range(1,sum)
+	var chosen:Dictionary=pool[-1]
+	for def in pool:
+		draw-=int(def.weight)
+		if draw<=0:
+			chosen=def
+			break
+	var result:=item.duplicate(true)
+	var affix:=_roll_affix(rng,chosen,int(item.level))
+	if line>=0: result.affixes[line]=affix
+	else: result.affixes.append(affix)
 	return rebuild(result)
 
 static func format_stat(key:String,value:float)->String:
