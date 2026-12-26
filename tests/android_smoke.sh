@@ -261,8 +261,28 @@ sleep 2
 adb shell input tap "$sx1" "$sy1"
 wait_for_marker "GRAVENWAKE_PROFILE 1" 60
 adb exec-out run-as "$package" cat "$save_path" > build/emulator-smoke/profile-return.json
-cmp build/emulator-smoke/fixture-result.json build/emulator-smoke/profile-return.json
-echo "PROFILE_OK: original character and auto-salvage settings unchanged"
+# Switching through Godot JSON parsing can normalize decimal spellings by
+# a floating-point ULP (e.g. 3.7720000000000002 -> 3.772). Compare the save
+# recursively, preserving every non-float exactly and using a tolerance far
+# below the game's 0.001 item roll precision for floats.
+python3 - <<'PY2'
+import json,math
+before=json.load(open("build/emulator-smoke/fixture-result.json"))
+after=json.load(open("build/emulator-smoke/profile-return.json"))
+def same(a,b,path="$"):
+    if isinstance(a,dict):
+        assert isinstance(b,dict) and a.keys()==b.keys(), path
+        for k in a: same(a[k],b[k],path+"."+k)
+    elif isinstance(a,list):
+        assert isinstance(b,list) and len(a)==len(b), path
+        for i,(x,y) in enumerate(zip(a,b)): same(x,y,path+f"[{i}]")
+    elif isinstance(a,float):
+        assert isinstance(b,(int,float)) and math.isclose(a,b,rel_tol=0,abs_tol=1e-12), (path,a,b)
+    else:
+        assert type(a)==type(b) and a==b, (path,a,b)
+same(before,after)
+print("PROFILE_OK: original character and auto-salvage settings unchanged to full gameplay precision")
+PY2
 
 # Exercise Android's real package-upgrade path, without uninstalling, and
 # prove the actual fixture save stays byte-for-byte unchanged.
@@ -273,7 +293,7 @@ adb install -r build/gravenwake-upgrade-test.apk
 version_after=$(adb shell dumpsys package "$package" | tr -d '\r' | awk '/versionCode=/ && !found {for (i=1;i<=NF;i++) if ($i ~ /^versionCode=/) {split($i,a,"="); print a[2]; found=1}}')
 [[ "$version_after" =~ ^[0-9]+$ && "$version_after" -eq "$((version_before+1))" ]]
 adb exec-out run-as "$package" cat "$save_path" > build/emulator-smoke/upgrade-save.json
-cmp build/emulator-smoke/fixture-result.json build/emulator-smoke/upgrade-save.json
+cmp build/emulator-smoke/profile-return.json build/emulator-smoke/upgrade-save.json
 adb logcat -c
 adb shell am start -W -n "$component"
 wait_for_marker "GRAVENWAKE_DUNGEON 2 1" 60
