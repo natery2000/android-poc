@@ -79,7 +79,7 @@ assert width > height, f"Expected landscape, got {width}x{height}"
 scale = min(width / 1280, height / 720)
 left = (width - 1280 * scale) / 2
 top = (height - 720 * scale) / 2
-print(round(left + 118 * scale), round(top + 609 * scale), round(left + 150 * scale), round(top + 564 * scale), round(left + 1052 * scale), round(top + 620 * scale), round(left + 1102 * scale), round(top + 39 * scale), round(left + 1187 * scale), round(top + 374 * scale), round(left + 810 * scale), round(top + 136 * scale), round(left + 1140 * scale), round(top + 87 * scale), round(left + 995 * scale), round(top + 39 * scale), round(left + 710 * scale), round(top + 339 * scale), round(left + 1210 * scale), round(top + 39 * scale), round(left + 1100 * scale), round(top + 634 * scale))
+print(round(left + 147 * scale), round(top + 568 * scale), round(left + 159 * scale), round(top + 561 * scale), round(left + 1052 * scale), round(top + 620 * scale), round(left + 1102 * scale), round(top + 39 * scale), round(left + 1187 * scale), round(top + 374 * scale), round(left + 810 * scale), round(top + 136 * scale), round(left + 1140 * scale), round(top + 87 * scale), round(left + 995 * scale), round(top + 39 * scale), round(left + 710 * scale), round(top + 339 * scale), round(left + 1210 * scale), round(top + 39 * scale), round(left + 1100 * scale), round(top + 634 * scale))
 PY
 )
 adb shell input tap "$sx" "$sy"
@@ -87,8 +87,17 @@ wait_for_marker GRAVENWAKE_CAST 15
 wait_for_marker GRAVENWAKE_HIT 15
 adb shell input tap "$fx" "$fy"
 wait_for_marker "GRAVENWAKE_SKILL rime" 15
-adb shell input swipe "$x0" "$y0" "$x1" "$y1" 1000
-wait_for_marker GRAVENWAKE_MOVED 20
+# Start inside the joystick but off-center and sustain the input. SwiftShader
+# can render very slowly; a short center-to-edge swipe may begin and end
+# between physics ticks. Still require movement beyond the original threshold.
+adb shell input swipe "$x0" "$y0" "$x1" "$y1" 3000
+if ! wait_for_marker GRAVENWAKE_MOVED 5; then
+  adb shell input swipe "$x0" "$y0" "$x1" "$y1" 5000
+  if ! wait_for_marker GRAVENWAKE_MOVED 15; then
+    adb exec-out screencap -p > build/emulator-smoke/movement-failure.png
+    exit 1
+  fi
+fi
 sleep 2
 adb shell pidof "$package"
 adb exec-out screencap -p > build/emulator-smoke/after-touch.png
@@ -107,6 +116,7 @@ wait_for_marker GRAVENWAKE_STATS 10
 sleep 1
 adb exec-out screencap -p > build/emulator-smoke/stats.png
 adb shell input tap "$cx" "$cy"
+sleep 2
 adb shell input tap "$kx" "$ky"
 wait_for_marker GRAVENWAKE_SKILLBOOK 15
 sleep 1
@@ -115,6 +125,7 @@ wait_for_marker "GRAVENWAKE_LINK arc weight" 15
 sleep 1
 adb exec-out screencap -p > build/emulator-smoke/skills.png
 adb shell input tap "$cx" "$cy"
+sleep 2
 adb shell input tap "$ax" "$ay"
 wait_for_marker GRAVENWAKE_TREE 15
 sleep 1
