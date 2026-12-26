@@ -119,7 +119,7 @@ func _render() -> void:
 	scene.state.expedition=1
 	while true:
 		var flags:=DUNGEONS.league_flags(scene.state.run_seed,6,2)
-		if flags.oath and flags.gravefault and DUNGEONS.map_theme(scene.state.run_seed,2).style>=0: break
+		if flags.oath and flags.gravefault and flags.kiln and DUNGEONS.map_theme(scene.state.run_seed,2).style>=0: break
 		scene.state.run_seed+=1
 	scene._enter_map(6,1)
 	for i in 3: await process_frame
@@ -248,6 +248,29 @@ func _render() -> void:
 	if not await _capture("res://build/preview-threadless.png"):
 		quit(1)
 		return
+	await scene._go_home()
+	scene.state.sable_marks=4
+	scene.state.map_unlocked=maxi(8,scene.state.map_unlocked)
+	scene.hud.modal="oath"
+	scene._oath_action("sable",-1)
+	for i in 3: await process_frame
+	if not scene.in_arena or scene.arena_kind!="sable" or not await _capture("res://build/preview-sable.png"):
+		quit(1);return
+	scene.set_physics_process(false)
+	scene.state.bind_skill(0,"blackhail")
+	scene.state.bind_skill(3,"sunshard")
+	scene.hero.position=Vector3(0,0.15,0)
+	scene._camera_follow(1.0)
+	scene.focus=scene.stats.max_focus
+	scene.cooldowns.clear()
+	Engine.time_scale=0.015
+	scene._cast("arc")
+	scene._update_fields(0.02)
+	scene.focus=scene.stats.max_focus
+	scene._cast("storm")
+	scene._refresh_hud()
+	if not await _capture("res://build/preview-new-spells.png"): quit(1);return
+	Engine.time_scale=1.0
 	await scene._go_home()
 	scene.hud.modal="maps"
 	scene.state.grant_chart(4,1)

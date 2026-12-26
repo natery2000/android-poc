@@ -1,5 +1,11 @@
 extends Control
 const KILN=preload("res://scripts/models/kiln.gd")
+signal audio_requested
+var audio_enabled:=true
+var sable_info:Dictionary={}
+var map_sable:=Vector2(INF,INF)
+var kiln_present:=false
+var toast_time:=0.0
 signal kiln_requested(index:int,line:int,family:int,item_id:String)
 var kiln_remaining:Array=[0,0,0]
 var map_kiln:Dictionary={}
@@ -138,6 +144,7 @@ func _style(fill:Color,edge:Color,radius:int)->StyleBoxFlat:
 
 func note(message:String)->void:
 	messages.push_front(message)
+	toast_time=3.8
 	if messages.size()>3:
 		messages.pop_back()
 
@@ -145,6 +152,7 @@ func _process(delta:float)->void:
 	joy_center=Vector2(118,size.y-111)
 	skill_centers={"arc":Vector2(size.x-97,size.y-107),"lance":Vector2(size.x-228,size.y-100),"dash":Vector2(size.x-150,size.y-224),"tonic":Vector2(size.x-303,size.y-213),"rime":Vector2(size.x-93,size.y-346),"storm":Vector2(size.x-228,size.y-344)}
 	hit_flash=maxf(0,hit_flash-delta*3)
+	toast_time=maxf(0,toast_time-delta)
 	queue_redraw()
 
 func _input(event:InputEvent)->void:
@@ -243,6 +251,7 @@ func _press(point:Vector2,index:int)->bool:
 				"cache_next": cache_page+=1
 				"close": _close_modal()
 				"menu": menu_requested.emit()
+				"audio": audio_requested.emit()
 				"switch_slot": profile_requested.emit(int(t.value),false)
 				"reset_choose": confirm_slot=int(t.value);modal="reset_slot"
 				"reset_confirm": profile_requested.emit(confirm_slot,true)
@@ -367,9 +376,9 @@ func _draw()->void:
 		_draw_loading()
 		return
 	_panel(Rect2(18,18,300,155))
-	draw_string(header_font,Vector2(33,43),"GRAVENWAKE",HORIZONTAL_ALIGNMENT_LEFT,-1,22,GOLD)
+	draw_string(header_font,Vector2(33,43),str(state.level),HORIZONTAL_ALIGNMENT_LEFT,-1,24,GOLD)
 	var location:="REFUGE" if in_hideout else ("AREA LV %d" % area_level if in_arena else "MAP T%d  /  AREA LV %d" % [state.map_tier,area_level])
-	_fit_text("LV %d   /   %s" % [state.level,location],Vector2(33,63),12,267,MUTED)
+	_fit_text(location,Vector2(76,41),12,267,MUTED)
 	_bar(Rect2(33,74,210,17),health/max_health,RED)
 	_text("%d/%d" % [ceili(health),roundi(max_health)],Vector2(249,88),13)
 	_bar(Rect2(33,97,210,13),focus/max_focus,TEAL)
@@ -378,8 +387,7 @@ func _draw()->void:
 	if max_ward>0:
 		_bar(Rect2(33,131,210,11),ward/max_ward,Color("#a8c7ed"))
 		_text("W %d" % ceili(ward),Vector2(249,141),12)
-	else:
-		_text("WARD —",Vector2(33,142),11,MUTED)
+
 	if not player_status.is_empty(): _fit_text(player_status,Vector2(33,162),13,266,Color("#e6a578"))
 
 	if hit_flash>0:
@@ -390,12 +398,13 @@ func _draw()->void:
 	var warning:float=oath_info.get("countdown",0)
 	var objective_header:="CLEARED  %d / %d" % [total-alive,total]
 	if in_hideout: objective_header="HEARTHSTONE REFUGE"
-	elif in_arena: objective_header="WINTER COURT" if arena_kind=="hart" else (("UNWOVEN VAULT" if arena_kind=="threadless" else "BELFRY")+"  •  %d/3" % (int(oath_info.get("phase",0))+1))
+	elif in_arena: objective_header="BLACK RELIQUARY" if arena_kind=="sable" else ("WINTER COURT" if arena_kind=="hart" else (("UNWOVEN VAULT" if arena_kind=="threadless" else "BELFRY")+"  •  %d/3" % (int(oath_info.get("phase",0))+1)))
 	elif warning>0: objective_header="VOW %d  •  %.1fs" % [wave,warning]
 	elif remaining>0: objective_header="OATH %d  •  %d FOES" % [wave,remaining]
 	_center_text(objective_header,Vector2(w/2,42),17,GOLD)
 	var objective:="FULL CLEAR" if can_teleport_end else ("RETURN OPEN" if gate_open else ("RETURN OPENS AT %d" % required if boss_defeated else "GUARDIAN + %d REQUIRED" % required))
 	if in_hideout: objective="TIER %d / 16 UNLOCKED" % state.map_unlocked
+	elif in_arena and arena_kind=="sable": objective="RETURN OPEN" if gate_open else ("BREAK THE WARDS" if int(oath_info.get("seal",0))>0 else "SABLE REGENT")
 	elif in_arena: objective="WALK INTO PORTAL" if gate_open else ("AVOID THE FROST" if arena_kind=="hart" else ("BREAK BOTH TETHERS" if arena_kind=="threadless" and int(oath_info.get("seal",0))>0 else ("AVOID VOID STORMS" if arena_kind=="threadless" else ("BREAK BOTH SEALS" if int(oath_info.get("seal",0))>0 else "DEFEAT THE BELLKEEPER"))))
 	elif wave>0 and remaining==0 and not oath_info.get("banked",false): objective="OATH READY TO BANK"
 	_center_text(objective,Vector2(w/2,64),12,TEAL if gate_open or in_hideout else MUTED)
@@ -413,12 +422,11 @@ func _draw()->void:
 		if not target_status.is_empty():
 			_panel(Rect2(w/2-122,131,244,25))
 			_center_text(target_status,Vector2(w/2,149),12,TEAL)
-	for i in messages.size():
-		_text(messages[i],Vector2(28,198+i*23),15,GOLD if i==0 else MUTED)
+	if toast_time>0 and not messages.is_empty():
+		_fit_text(messages[0],Vector2(28,191),14,365,GOLD)
 	draw_circle(joy_center,joy_radius,Color(0.055,0.08,0.11,0.65))
 	draw_arc(joy_center,joy_radius,0,TAU,64,Color(0.75,0.69,0.55,0.65),2,true)
 	draw_circle(joy_center+steer*46,25,Color(0.79,0.70,0.51,0.65))
-	_center_text("MOVE",joy_center+Vector2(0,91),12,MUTED)
 	if not in_hideout:
 		for id in skill_centers: _draw_skill(id)
 	if modal=="":
@@ -481,13 +489,18 @@ func _draw_context(w:float,h:float)->void:
 	var warning:float=info.get("countdown",0)
 	if not in_arena:
 		var y:=233.0
-		_panel(Rect2(w-279,y,253,35))
-		_text("BLACK KILN",Vector2(w-267,y+14),11,Color("#e1a05c"))
-		for family in 3:
-			var px:=w-267+family*80
-			var left:int=kiln_remaining[family]
-			_text(KILN.FAMILIES[family]+" "+("✓" if left==0 else str(left)),Vector2(px,y+29),12,KILN.COLORS[family])
-		y+=38
+		if sable_info.get("present",false):
+			_panel(Rect2(w-279,y,253,28))
+			_center_text("Procession  "+("✓" if sable_info.get("done",false) else "%d/3" % int(sable_info.get("stage",0))),Vector2(w-152,y+19),13,Color("#d8b184"))
+			y+=31
+		if kiln_present:
+			_panel(Rect2(w-279,y,253,35))
+			_text("BLACK KILN",Vector2(w-267,y+14),11,Color("#e1a05c"))
+			for family in 3:
+				var px:=w-267+family*80
+				var left:int=kiln_remaining[family]
+				_text(KILN.FAMILIES[family]+" "+("✓" if left==0 else str(left)),Vector2(px,y+29),12,KILN.COLORS[family])
+			y+=38
 		if hunt_info.get("present",false):
 			_panel(Rect2(w-279,y,253,28))
 			var hunt_text:="Pale Hunt  %d/3" % int(hunt_info.get("traces",0))
@@ -531,7 +544,7 @@ func _draw_context(w:float,h:float)->void:
 func _minimap(center:Vector2)->void:
 	draw_circle(center,75,BG)
 	draw_arc(center,75,0,TAU,64,BORDER,2,true)
-	var scale:=3.8 if not in_hideout and not in_arena else 7.5
+	var scale:=3.1 if not in_hideout and not in_arena else 7.5
 	var world_scale:=scale/2.0
 	if map_tiles.is_empty():
 		draw_rect(Rect2(center-Vector2(56,51),Vector2(112,102)),Color("#37424b"),false,1.5)
@@ -554,6 +567,10 @@ func _minimap(center:Vector2)->void:
 	for p in minimap_enemies: draw_circle(center+p*world_scale,2.2,RED)
 	for p in minimap_loot: draw_circle(center+p*world_scale,2.6,GOLD)
 	draw_circle(center+map_gate*world_scale,4,TEAL if gate_open or in_hideout else MUTED)
+	if is_finite(map_sable.x):
+		var p:=center+map_sable*world_scale
+		draw_arc(p,5.5,0,TAU,20,Color("#e6b075"),2.3,true)
+		draw_circle(p,2.5,Color("#e6b075"))
 	for family in map_kiln:
 		var at:Vector2=map_kiln[family]
 		var p:=center+at*world_scale
@@ -578,7 +595,7 @@ func _draw_skill(id:String)->void:
 	var p:Vector2=skill_centers[id]
 	var r:float=skill_radii[id]
 	var actual:String=state.action_skill(id)
-	var color:Color={"arc":RED,"lance":GOLD,"dash":TEAL,"tonic":Color("#9fd093"),"rime":Color("#9ad8fb"),"storm":Color("#f0d376"),"barbs":Color("#aac797"),"gloam":Color("#c1a0e3"),"maul":Color("#c1b09a"),"cinder":Color("#df8d59"),"fault":Color("#d1ac86"),"censer":Color("#e6ad74"),"stormglass":Color("#8ccdf7"),"kilnspite":Color("#ffab5b")}[actual]
+	var color:Color={"arc":RED,"lance":GOLD,"dash":TEAL,"tonic":Color("#9fd093"),"rime":Color("#9ad8fb"),"storm":Color("#f0d376"),"barbs":Color("#aac797"),"gloam":Color("#c1a0e3"),"maul":Color("#c1b09a"),"cinder":Color("#df8d59"),"fault":Color("#d1ac86"),"censer":Color("#e6ad74"),"stormglass":Color("#8ccdf7"),"kilnspite":Color("#ffab5b"),"blackhail":Color("#9eb8eb"),"sunshard":Color("#ffb465")}[actual]
 	draw_circle(p,r+3,Color("#14191a"))
 	draw_circle(p,r,Color("#242b2d"))
 	draw_arc(p,r,0,TAU,48,Color("#8a7653"),2.2,true)
@@ -601,7 +618,7 @@ func _draw_skill(id:String)->void:
 	elif actual=="dash":
 		for offset in [-9,4]:
 			draw_polyline(PackedVector2Array([p+Vector2(-17+offset,-11),p+Vector2(-3+offset,0),p+Vector2(-17+offset,11)]),color,3,true)
-	elif actual in ["rime","cinder"]:
+	elif actual in ["rime","cinder","blackhail"]:
 		for i in 6:
 			var a:=TAU*i/6
 			draw_line(p,p+Vector2(cos(a),sin(a))*22,color,3,true)
@@ -618,7 +635,7 @@ func _draw_skill(id:String)->void:
 			var at:=p+Vector2(cos(TAU*i/3),sin(TAU*i/3))*15
 			draw_circle(at,6,color)
 			draw_line(p,at,color,2,true)
-	elif actual=="storm":
+	elif actual in ["storm","sunshard"]:
 		draw_polyline(PackedVector2Array([p+Vector2(4,-23),p+Vector2(-12,0),p+Vector2(5,-2),p+Vector2(-5,23)]),color,5,true)
 	elif actual=="tonic":
 		draw_rect(Rect2(p-Vector2(9,16),Vector2(18,26)),color)
@@ -774,13 +791,13 @@ func _draw_kiln()->void:
 		if kiln_family==family: draw_rect(rect,KILN.COLORS[family],false,2)
 		ui_targets.append({"rect":rect,"action":"kiln_family","value":family})
 	var pool:=ITEMS.kiln_pool(item,kiln_line,kiln_family)
-	_text("%d possible modifiers (weighted roll)" % pool.size(),Vector2(rx,y+255),16,GOLD)
+	_text("%d favored modifiers  •  75%% family" % pool.size(),Vector2(rx,y+255),16,GOLD)
 	for i in mini(pool.size(),5):
 		var def:Dictionary=pool[i]
 		_fit_text("• "+ITEMS.STAT_LABELS[def.stat],Vector2(rx,y+278+i*19),13,485,INK)
 	if pool.size()>5: _text("…and %d others" % (pool.size()-5),Vector2(rx,y+373),12,MUTED)
 	_button(Rect2(rx,y+389,500,48),"RECAST  ·  %d %s MARKS" % [cost,KILN.FAMILIES[kiln_family]],"kiln_craft",null,in_hideout and oath_info.get("save_ok",false) and state.can_kiln(selection,kiln_line,kiln_family))
-	_fit_text("Random tier and value; original item level limits all outcomes.",Vector2(rx,y+458),12,500,MUTED)
+	_fit_text("25% off-family if available; tier and value remain random.",Vector2(rx,y+458),12,500,MUTED)
 
 func _draw_rolls(item:Dictionary,start:Vector2)->void:
 	var rx:=start.x
@@ -878,10 +895,10 @@ func _draw_skills()->void:
 		var def:Dictionary=BOOK.ACTIVE[i]
 		var id:String=def.id
 		var owned:bool=BOOK.learned(id,state.level)
-		var row:=Rect2(x,y+15+i*36,440,34)
+		var row:=Rect2(x,y+15+i*33,440,31)
 		draw_style_box(small_style,row)
 		_fit_text(COMBAT.SKILLS[id].name,row.position+Vector2(12,19),17,268,INK if owned else MUTED)
-		_fit_text(def.desc,row.position+Vector2(12,31),12,300,MUTED)
+		_fit_text(def.desc,row.position+Vector2(12,29),11,300,MUTED)
 		_text("RANK %d" % state.skill_rank(id) if owned else "LEVEL %d" % def.level,row.position+Vector2(349,25),12,GOLD if owned else MUTED)
 		if id==state.loadout[skill_slot]: draw_rect(row,GOLD,false,2)
 		if owned: ui_targets.append({"rect":row,"action":"skill_bind","value":id})
@@ -896,13 +913,13 @@ func _draw_skills()->void:
 	_text("MAX" if rank==10 else "%d/%d XP" % [state.skill_xp(skill),BOOK.rank_needed(rank)],Vector2(rx+260,y+20),11,MUTED)
 	_text("Mastery %d/10   +%d bonus   Links %d/%d" % [rank,plan.rank-rank,linked.size(),cap],Vector2(rx,y+36),14,MUTED)
 	_text("Focus %.1f  •  Cooldown %.2fs  •  Avg. hit %.1f" % [plan.cost,plan.cooldown,COMBAT.estimate_plan(plan)],Vector2(rx,y+57),15,INK)
-	if skill=="storm":
+	if skill in ["storm","sunshard"]:
 		_text("Targets %d  •  Hop damage %.0f%%  •  Range %.1f" % [int(plan.chain)+1,float(plan.hop_factor)*100.0,plan.range],Vector2(rx,y+79),14,MUTED)
 	elif skill=="fault":
 		_text("Reach %.1f   •   Width %.1f   •   Up to 8 targets" % [plan.range,float(plan.wave_width)*2],Vector2(rx,y+79),14,MUTED)
 	elif skill=="stormglass":
 		_text("Motes %d  •  Speed %.1f  •  Life %.1fs  •  Pierce %d  •  Chain %d" % [plan.projectiles,plan.velocity,plan.duration,plan.pierce+1,plan.chain],Vector2(rx,y+79),13,MUTED)
-	elif skill=="censer":
+	elif skill in ["censer","blackhail"]:
 		_text("%d pulses   •   Radius %.1f   •   %.2fs interval" % [plan.pulses,plan.field_radius,plan.pulse_interval],Vector2(rx,y+79),14,MUTED)
 	else:
 		_text("Shots %d  /  Pierce %d  /  Chain %d  /  Range %.1f" % [plan.projectiles,plan.pierce,plan.chain,plan.range],Vector2(rx,y+79),14,MUTED)
@@ -940,89 +957,90 @@ func _draw_exalt_confirm()->void:
 	_button(Rect2(x+20,435,240,55),"INSCRIBE","exalt_confirm",null,in_hideout and state.can_exalt(exalt_target))
 
 func _draw_talents()->void:
-	var r:=_modal_background("DISCIPLINES   /   %d POINTS" % state.points)
-	var groups:=["all","iron","veil","trail","elements","weave"]
+	var r:=_modal_background("DISCIPLINES    %d POINTS" % state.points)
+	var groups:=["all","iron","veil","trail","elements","weave","occult"]
+	var colors:Dictionary={"core":GOLD,"iron":Color("#c58b63"),"veil":Color("#a6bcde"),"trail":Color("#b0c998"),"elements":Color("#cf9d8d"),"weave":Color("#92c3e0"),"occult":Color("#c6a3df")}
 	for i in groups.size():
 		var group:String=groups[i]
-		var rect:=Rect2(r.position.x+30+i*111,r.position.y+62,105,38)
-		_button(rect,"OVERVIEW" if group=="all" else group.to_upper(),"talent_group",group)
+		var rect:=Rect2(r.position.x+28+i*108,r.position.y+65,101,36)
+		_button(rect,"TREE" if group=="all" else group.to_upper(),"talent_group",group)
 		if talent_group==group: draw_rect(rect,GOLD,false,2)
-	_text("Gold: owned  •  Bright: available  •  Gray: locked",Vector2(r.position.x+712,r.position.y+86),12,MUTED)
-	var colors:Dictionary={"core":GOLD,"iron":Color("#d19a75"),"veil":Color("#9dbbe2"),"trail":Color("#b1cb93"),"elements":Color("#d1a4e6"),"weave":Color("#9ecdeb")}
-	var coords:Dictionary={}
 	var center:=r.get_center().x
-	var origin_y:=r.position.y+124
-	var step_x:=270.0
-	var step_y:=54.0
-	var node_width:=244.0
-	var base_col:float=float({"iron":1,"veil":4,"trail":7,"elements":10,"weave":13}.get(talent_group,4))
-	coords["origin"]=Vector2(center,origin_y)
+	var origin:=Vector2(center,r.position.y+136)
+	var coords:Dictionary={"origin":origin}
 	if talent_group=="all":
+		var hub:=Vector2(center,r.position.y+327)
+		draw_arc(hub,124,0,TAU,90,Color("#52483a"),1.5,true)
+		draw_arc(hub,156,0,TAU,90,Color("#3f3830"),1,true)
+		coords.origin=hub
 		for i in range(1,groups.size()):
 			var group:String=groups[i]
-			var col:=Rect2(r.position.x+28+(i-1)*216,r.position.y+184,207,337)
-			draw_line(Vector2(center,origin_y+19),Vector2(col.get_center().x,col.position.y),Color("#625b50"),2,true)
-			draw_style_box(small_style,col)
-			draw_rect(col,colors[group],false,2)
-			_center_text(group.capitalize(),Vector2(col.get_center().x,col.position.y+30),20,colors[group])
-			for li in 3:
-				var lane:String=TALENTS.GROUPS[group][li]
-				var nodes:Array=TALENTS.NODES.filter(func(n): return n.group==group and n.lane==lane)
-				var count:int=nodes.filter(func(n): return n.id in state.allocated).size()
-				var y:=col.position.y+65+li*71
-				_text(lane,Vector2(col.position.x+14,y),17,INK)
-				_text("%d/%d" % [count,nodes.size()],Vector2(col.end.x-53,y),13,MUTED)
-				_bar(Rect2(col.position.x+14,y+10,col.size.x-28,6),float(count)/nodes.size(),colors[group])
-				_fit_text(nodes[-1].name,Vector2(col.position.x+14,y+35),13,col.size.x-26,MUTED)
-			_button(Rect2(col.position.x+12,col.end.y-57,col.size.x-24,41),"EXPLORE","talent_group",group)
+			var angle:=TAU*float(i-1)/6.0-PI/2
+			var p:=hub+Vector2(cos(angle)*350,sin(angle)*148)
+			var nodes:Array=TALENTS.NODES.filter(func(n): return n.group==group)
+			var owned:int=nodes.filter(func(n): return n.id in state.allocated).size()
+			var c:Color=colors[group]
+			draw_line(hub,p,c.darkened(0.55),3,true)
+			for j in 3:
+				var branch:=p+Vector2((j-1)*57,0)
+				draw_line(p,branch,c.darkened(0.44),2,true)
+				draw_circle(branch,8,c.darkened(0.42))
+				draw_arc(branch,9,0,TAU,20,c,1.2,true)
+			draw_circle(p,38,Color("#202123"))
+			draw_arc(p,37,0,TAU,48,c,2,true)
+			draw_arc(p,43,-PI/2,-PI/2+TAU*float(owned)/nodes.size(),32,GOLD,3,true)
+			_center_text(group.to_upper(),p+Vector2(0,5),14,c)
+			_center_text("%d/%d" % [owned,nodes.size()],p+Vector2(0,59),14,MUTED)
+			ui_targets.append({"rect":Rect2(p-Vector2(79,47),Vector2(158,90)),"action":"talent_group","value":group})
 	else:
+		var base_col:float=float({"iron":1,"veil":4,"trail":7,"elements":10,"weave":13,"occult":16}[talent_group])
 		for node in TALENTS.NODES:
-			if node.group!=talent_group: continue
-			coords[node.id]=Vector2(center+(float(node.col)-base_col)*step_x,origin_y+float(node.row)*step_y)
+			if node.group==talent_group: coords[node.id]=Vector2(center+(float(node.col)-base_col)*285-69,origin.y+35+float(node.row)*44)
 		for node in TALENTS.NODES:
 			if not coords.has(node.id): continue
-			for requirement in node.requires+node.any:
-				if coords.has(requirement):
-					var both:bool=node.id in state.allocated and requirement in state.allocated
-					draw_line(coords[requirement],coords[node.id],GOLD if both else Color("#625b50"),3 if both else 1.5,true)
+			for req in node.requires+node.any:
+				if not coords.has(req): continue
+				var both:bool=node.id in state.allocated and req in state.allocated
+				var color:Color=GOLD if both else Color("#61554a")
+				draw_line(coords[req],coords[node.id],color,3 if both else 1.5,true)
 		for i in 3:
-			var x:=center+(i-1)*step_x
-			draw_rect(Rect2(x-85,origin_y+20,170,14),BG)
-			_center_text(str(TALENTS.GROUPS[talent_group][i]).to_upper(),Vector2(x,origin_y+31),12,colors[talent_group])
+			var x:=center+(i-1)*285
+			_center_text(str(TALENTS.GROUPS[talent_group][i]).to_upper(),Vector2(x,origin.y+43),14,colors[talent_group])
 	for node in TALENTS.NODES:
 		if not coords.has(node.id): continue
-		var point:Vector2=coords[node.id]
-		var rect:=Rect2(point-Vector2(node_width*0.5,20),Vector2(node_width,40))
+		var p:Vector2=coords[node.id]
 		var owned:bool=node.id in state.allocated
-		var connected:=TALENTS.can_allocate(node.id,state.allocated,1)
-		var group_color:Color=colors[node.group]
-		var available:bool=connected and state.points>0
-		draw_style_box(small_style,rect)
-		if owned: draw_rect(rect.grow(-2),Color(0.48,0.35,0.13,0.32))
-		draw_rect(rect,GOLD if owned else (group_color if available else Color("#535650")),false,2 if owned or available else 1)
-		if talent_sel==node.id: draw_rect(rect.grow(3),TEAL,false,2)
-		var color:Color=GOLD if owned else (INK if available else MUTED)
-		var label:String=("◆ " if node.major else "")+node.name
-		_fit_text(label,rect.position+Vector2(7,17),14,rect.size.x-14,color)
-		_fit_text(node.desc,rect.position+Vector2(7,33),11,rect.size.x-14,MUTED)
+		var available:bool=TALENTS.can_allocate(node.id,state.allocated,state.points)
+		var hue:Color=colors[node.group]
+		var radius:=18.0 if node.major or node.id=="origin" else 14.0
+		var color:=GOLD if owned else (hue if available else Color("#66615c"))
+		draw_circle(p,radius+3,Color("#141415"))
+		draw_circle(p,radius,color.darkened(0.60))
+		draw_arc(p,radius,0,TAU,32,color,2.4 if node.major or owned else 1.5,true)
+		if node.major:
+			draw_colored_polygon(PackedVector2Array([p+Vector2(0,-9),p+Vector2(7,0),p+Vector2(0,9),p+Vector2(-7,0)]),color)
+		elif node.id=="origin": draw_circle(p,6,GOLD)
+		else: draw_circle(p,4,color)
+		if talent_sel==node.id: draw_arc(p,radius+5,0,TAU,36,TEAL,2.0,true)
+		if node.id!="origin":
+			_fit_text(node.name,p+Vector2(25,5),15,206,INK if owned or available else MUTED)
+		else: _center_text("RESOLVE",p+Vector2(0,37),12,GOLD)
+		var rect:=Rect2(p-Vector2(23,20),Vector2(240 if node.id!="origin" else 46,41))
 		ui_targets.append({"rect":rect,"action":"talent_select","value":node.id})
 	var selected:=TALENTS.find(talent_sel)
 	if selected.is_empty(): selected=TALENTS.find("origin")
 	var y:=r.end.y-76
 	_panel(Rect2(r.position.x+22,y-5,r.size.x-44,69))
 	var x:=r.position.x+40
-	_fit_text(selected.name+" — "+selected.desc,Vector2(x,y+19),16,r.size.x-414,GOLD)
-	var status:="Allocated" if selected.id in state.allocated else ("Ready to allocate" if TALENTS.can_allocate(selected.id,state.allocated,state.points) else ("Need a talent point" if TALENTS.can_allocate(selected.id,state.allocated,1) else "Requires connected talent"))
+	_fit_text(selected.name+"  ·  "+selected.desc,Vector2(x,y+19),16,r.size.x-414,GOLD)
+	var status:="Allocated" if selected.id in state.allocated else ("Available" if TALENTS.can_allocate(selected.id,state.allocated,state.points) else ("Need a point" if TALENTS.can_allocate(selected.id,state.allocated,1) else "Requires connected talent"))
 	var missing:Array[String]=[]
 	for req in selected.requires:
 		if req not in state.allocated: missing.append(TALENTS.find(req).name)
-	if not selected.any.is_empty():
-		var unlocked:=false
+	if not selected.any.is_empty() and not selected.any.any(func(req):return req in state.allocated):
 		var options:Array[String]=[]
-		for req in selected.any:
-			if req in state.allocated: unlocked=true
-			options.append(TALENTS.find(req).name)
-		if not unlocked: missing.append(" or ".join(options))
+		for req in selected.any: options.append(TALENTS.find(req).name)
+		missing.append(" or ".join(options))
 	if not missing.is_empty(): status+=": "+", ".join(missing)
 	_fit_text(status,Vector2(x,y+42),13,r.size.x-414,TEAL if selected.id in state.allocated or TALENTS.can_allocate(selected.id,state.allocated,state.points) else MUTED)
 	_button(Rect2(r.end.x-342,y+11,154,42),"REFUND 1D","refund",selected.id,state.dust>=1 and TALENTS.can_refund(selected.id,state.allocated))
@@ -1035,22 +1053,19 @@ func _draw_oath()->void:
 	var save_ok:bool=oath_info.get("save_ok",false)
 	var left:=Rect2(x,y,505,500)
 	_panel(left)
-	_text("Sepulchral Loom",Vector2(x+17,y+26),23,Color("#c9a9ec"))
-	_text("%d threads • %d Binding Pages • %d vault wins" % [state.loom_threads,state.sigil_pages,state.threadless_wins],Vector2(x+17,y+52),14,MUTED)
-	_text("40% of maps. Weave or overcharge.",Vector2(x+17,y+76),14,INK)
-	_button(Rect2(x+17,y+87,471,44),"ENTER UNWOVEN VAULT  /  6 THREADS","oath_action","threadless",in_hideout and save_ok and state.can_begin_threadless())
-	draw_line(Vector2(x+17,y+145),Vector2(x+488,y+145),BORDER)
-	_text("Bellkeeper’s Oath",Vector2(x+17,y+173),21,GOLD)
-	_text("%d seals • %d trials • %d victories • 35%% of maps" % [state.oath_seals,state.oath_wins,state.pinnacle_wins],Vector2(x+17,y+199),14,MUTED)
-	_text("Three full Vows fund entry; final wave auto-banks.",Vector2(x+17,y+223),14,INK)
-	_button(Rect2(x+17,y+239,471,44),"ENTER BELFRY  /  18 SEALS","oath_action","enter",in_hideout and save_ok and state.can_begin_pinnacle())
-	draw_line(Vector2(x+17,y+298),Vector2(x+488,y+298),BORDER)
-	_text("The Pale Hunt",Vector2(x+17,y+326),21,Color("#a5d5e4"))
-	_text("%d marks • %d quarries • %d victories • 45%% of maps" % [state.hunt_marks,state.hunt_kills,state.hart_wins],Vector2(x+17,y+352),14,MUTED)
-	_text("Three trail signs reveal the quarry.",Vector2(x+17,y+376),14,INK)
-	_button(Rect2(x+17,y+390,471,44),"ENTER WINTER COURT  /  4 MARKS","oath_action","hart",in_hideout and save_ok and state.can_begin_hart())
-	_fit_text("Gravefault • 35%% of maps • %d sealed" % state.fault_wins,Vector2(x+17,y+458),14,470,Color("#9ec88d"))
-	_fit_text("Black Kiln • every map • %d full clears · Recast via gear" % state.kiln_clears,Vector2(x+17,y+483),13,470,KILN.COLORS[0])
+	var rows:=[
+		["Sable Procession",Color("#d8b184"),"%d seals  /  %d wins" % [state.sable_marks,state.sable_boss_wins],"BLACK RELIQUARY  ·  4 SEALS","sable",state.can_begin_sable()],
+		["Sepulchral Loom",Color("#c9a9ec"),"%d threads  /  %d pages" % [state.loom_threads,state.sigil_pages],"UNWOVEN VAULT  ·  6 THREADS","threadless",state.can_begin_threadless()],
+		["Bellkeeper’s Oath",GOLD,"%d seals  /  %d wins" % [state.oath_seals,state.pinnacle_wins],"BELFRY  ·  18 SEALS","enter",state.can_begin_pinnacle()],
+		["Pale Hunt",Color("#a5d5e4"),"%d marks  /  %d wins" % [state.hunt_marks,state.hart_wins],"WINTER COURT  ·  4 MARKS","hart",state.can_begin_hart()]
+	]
+	for i in rows.size():
+		var row:Array=rows[i];var yy:=y+i*109
+		_text(row[0],Vector2(x+17,yy+24),19,row[1])
+		_fit_text(row[2],Vector2(x+17,yy+45),14,470,MUTED)
+		_button(Rect2(x+17,yy+51,471,40),row[3],"oath_action",row[4],in_hideout and save_ok and row[5])
+		draw_line(Vector2(x+17,yy+103),Vector2(x+488,yy+103),BORDER)
+	_fit_text("Gravefault  %d sealed  ·  Kiln  %d cleared" % [state.fault_wins,state.kiln_clears],Vector2(x+17,y+468),14,470,MUTED)
 	var rx:=x+525
 	_panel(Rect2(rx,y,535,500))
 	_text("LEAGUE CACHE  %d / %d" % [state.oath_cache.size(),state.CACHE_CAPACITY],Vector2(rx+16,y+31),22,GOLD)
@@ -1101,7 +1116,7 @@ func _draw_loading()->void:
 func _draw_menu()->void:
 	var r:=_modal_background("CHARACTERS")
 	var x:=r.position.x+35
-	_text("Choose a character. Each slot keeps its own gear, talents and progress.",Vector2(x,r.position.y+91),17,MUTED)
+
 	for i in profile_rows.size():
 		var data:Dictionary=profile_rows[i]
 		var rect:=Rect2(x,r.position.y+118+i*125,r.size.x-70,111)
@@ -1114,7 +1129,7 @@ func _draw_menu()->void:
 		_text(details,rect.position+Vector2(18,72),17,RED if status=="invalid" else MUTED)
 		_button(Rect2(rect.end.x-225,rect.position.y+33,205,48),"NEW CHARACTER" if status=="empty" else ("CONTINUE" if active else "LOAD CHARACTER"),"switch_slot",i,status!="invalid")
 		if status!="empty": _button(Rect2(rect.end.x-414,rect.position.y+33,175,48),"RESET SLOT","reset_choose",i)
-	_text("Your active character is saved before switching.",Vector2(x,r.end.y-66),15,MUTED)
+	_button(Rect2(x,r.end.y-75,182,47),"SOUND  "+("ON" if audio_enabled else "OFF"),"audio")
 	_button(Rect2(r.end.x-258,r.end.y-75,222,47),"RETURN TO GAME","close")
 	if not messages.is_empty() and (messages[0].begins_with("Could not") or messages[0].begins_with("Cannot")): _fit_text(messages[0],Vector2(x,r.end.y-37),13,r.size.x-300,RED)
 

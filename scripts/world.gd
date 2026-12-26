@@ -3,7 +3,10 @@ const ART=preload("res://scripts/sculpt.gd")
 const GEO = preload("res://scripts/geometry.gd")
 const DUNGEONS=preload("res://scripts/models/dungeons.gd")
 const STONE=preload("res://art/weathered-stone.png")
-const EARTH=preload("res://art/packed-earth.png")
+const EARTH=preload("res://art/soil.webp")
+const MASONRY=preload("res://art/masonry.webp")
+const SLATE=preload("res://art/slate.webp")
+const IRON=preload("res://art/iron.webp")
 const START := Vector3(0, 0.15, 13.0)
 const GATE := Vector3(0, 0.12, -17.0)
 const HALF_X := 22.0
@@ -130,7 +133,7 @@ func build(seed_value: int, depth: int, route:int=0, expedition:int=0) -> void:
 		"dark":GEO.textured(Color("#47433c"),STONE,3),
 		"edge":GEO.textured(Color("#898176"),STONE,1),
 		"bronze":GEO.material(Color("#756047"),0,0.35),
-		"iron":GEO.material(Color("#393631"),0,0.4),
+		"iron":GEO.textured(Color("#a9a39a"),IRON,1,0.45),
 		"wood":GEO.textured(Color("#554133"),EARTH,1),
 		"banner":GEO.material(Color("#663931")),
 		"flame":GEO.material(Color("#ee7437"),1.0),
@@ -316,6 +319,10 @@ func build_arena(seed_value:int,attempt:int,depth:int,style:="bellkeeper")->void
 		for y in range(-5,6): cells[Vector2i(x,y)]=true
 	var arena_risk:Dictionary={"name":"The Oath","health":1.0,"damage":1.0,"speed":1.0,"loot":1.0,"xp":1.0,"level":0,"elites":0,"pack":0}
 	layout={"rooms":[Vector2i(1,1)],"tiles":cells,"start":Vector3(0,0.15,7),"gate":Vector3(0,0.15,9),"boss_room":Vector2i(1,1),"spawn":[{"pos":Vector3(0,0.08,-4),"kind":"guardian","elite":false,"boss_style":"bellkeeper"}],"biome":{"id":"bell","name":"The Hollow Belfry","floor":"#2b2c32","stone":"#414149","accent":"#ceac75"},"risk":arena_risk,"required":1}
+	if style=="sable":
+		layout.biome={"id":"sable","name":"The Black Reliquary","floor":"#58504c","stone":"#5d5049","accent":"#d4a16d"}
+		layout.risk.name="Sable Procession"
+		layout.spawn[0].boss_style="sable"
 	if style=="threadless":
 		layout.biome={"id":"threadless","name":"The Unwoven Vault","floor":"#50475b","stone":"#45404c","accent":"#c6a1e5"}
 		layout.risk.name="Sepulchral Loom"
@@ -328,6 +335,13 @@ func build_arena(seed_value:int,attempt:int,depth:int,style:="bellkeeper")->void
 	gate_label.text="RETURN SEALED"
 	if style=="hart":
 		_dress_hart_arena()
+		return
+	if style=="sable":
+		for side in [-1.0,1.0]:
+			for z in [-8.0,-3.0,3.0,7.0]:
+				ART.prop(self,Vector3(side*8.8,0,z),"ossuary",mats,RandomNumberGenerator.new())
+		_sable_shrine(Vector3(0,0,-6.5))
+		GEO.batch_visuals(self)
 		return
 	if style=="threadless":
 		# Vault of broken weaving pylons, with actual open combat lanes.
@@ -446,12 +460,12 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 	var floor:Color=Color(layout.biome.floor).lerp(Color("#343b3c"),0.25)
 	var accent:Color=Color(layout.biome.accent)
 	mats={
-		"earth":GEO.textured(floor.darkened(0.24),EARTH if layout.biome.id in ["fen","hideout"] else STONE,1),
-		"stone":GEO.textured(stone,STONE,1),
-		"dark":GEO.textured(stone.darkened(0.35),STONE,1),
-		"edge":GEO.textured(stone.lightened(0.18),STONE,1),
+		"earth":GEO.textured(floor.lerp(Color.WHITE,0.60),EARTH if layout.biome.id in ["fen","hideout"] else SLATE,1),
+		"stone":GEO.textured(stone.lerp(Color.WHITE,0.52),MASONRY,1),
+		"dark":GEO.textured(stone.lerp(Color.WHITE,0.20),MASONRY,1),
+		"edge":GEO.textured(stone.lerp(Color.WHITE,0.62),MASONRY,1),
 		"bronze":GEO.material(Color("#756047"),0,0.35),
-		"iron":GEO.material(Color("#393631"),0,0.4),
+		"iron":GEO.textured(Color("#a9a39a"),IRON,1,0.45),
 		"wood":GEO.textured(Color("#594735"),EARTH,1),
 		"banner":GEO.material(accent.darkened(0.35)),
 		"flame":GEO.material(Color("#ee7437"),1.0),
@@ -464,15 +478,14 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 		var material:StandardMaterial3D=mats[key]
 		material.uv1_triplanar=true
 		material.uv1_world_triplanar=true
-		material.uv1_scale=Vector3(0.55,0.55,0.55)
+		material.uv1_scale=Vector3(0.29,0.29,0.29)
 	# Distant, sunken terrain gives the map physical depth rather than abruptly
 	# ending at a flat black edge. It is deliberately much darker than walkable ground.
-	var backdrop:=GEO.box(self,Vector3(82,0.20,82),GEO.textured(Color("#242a29"),EARTH,8),Vector3(0,-1.25,0))
-	backdrop.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pass # Outside the floor contour is true black void.
 	# The base slab is physics-only outside the mapped floor.
 	var collision:=StaticBody3D.new()
 	add_child(collision)
-	_collider(collision,Vector3(64,0.5,64),Vector3(0,-0.26,0))
+	_collider(collision,Vector3(92,0.5,92),Vector3(0,-0.26,0))
 	if not geometry.is_empty():
 		_build_polygon_floor(collision)
 	else:
@@ -502,12 +515,12 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 		# Boundaries are merged along each grid line. Walls never overlap entrances.
 		for axis in 2:
 			for side in [-1,1]:
-				for line in range(-14,15):
+				for line in range(-21,22):
 					var start:=-100
-					for along in range(-14,16):
+					for along in range(-21,23):
 						var tile:=Vector2i(along,line) if axis==0 else Vector2i(line,along)
 						var step:=Vector2i(0,side) if axis==0 else Vector2i(side,0)
-						var edge:bool=along<=14 and tiles.has(tile) and not tiles.has(tile+step)
+						var edge:bool=along<=21 and tiles.has(tile) and not tiles.has(tile+step)
 						if edge and start==-100: start=along
 						if not edge and start!=-100:
 							var length:=float(along-start)*DUNGEONS.TILE
@@ -546,6 +559,8 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 			if not point_open(at): at=center+offset*0.78; at.y=0
 			if not point_open(at): continue
 			ART.prop(self,at,layout.biome.id,mats,rng)
+			if layout.biome.id in ["keep","sanctuary","cloister"] and rng.randf()<0.50:
+				_grave_arch(at, rng)
 		# Four lights maximum (other rooms use emissive markers).
 		var marker:=center+Vector3(3.6,0,-3.6)
 		marker.y=0
@@ -611,6 +626,8 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 			var at:=pos+Vector3(1.45,0,-1.40)
 			if not point_open(at): at=pos
 			event_markers["kiln%d" % family]=ART.kiln(self,at,family,mats)
+		if layout.has("procession_pos"):
+			event_markers["procession"]=_sable_shrine(layout.procession_pos)
 		if layout.has("loom_pos"):
 			event_markers["loom"]=_event_marker("SEPULCHRAL LOOM",layout.loom_pos,Color("#c09de3"),true)
 		for at in layout.get("fault_positions",[]):
@@ -690,23 +707,23 @@ func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
 			width_range=Vector2(1.75,2.65);height_range=Vector2(1.14,1.65);coverage=0.95
 		"bell","threadless","hart":
 			width_range=Vector2(1.22,2.20);height_range=Vector2(0.84,1.30);coverage=0.96
-	var z:=-27.0
-	while z<28.0:
+	var z:=-41.0
+	while z<42.0:
 		var h:=rng.randf_range(height_range.x,height_range.y)
-		var x:=-27.0-rng.randf_range(0,1.65)
-		while x<28.0:
+		var x:=-41.0-rng.randf_range(0,1.65)
+		while x<42.0:
 			var w:=rng.randf_range(width_range.x,width_range.y)
 			var at:=Vector3(x+w/2.0,0.014,z+h/2.0)
 			var yaw:=rng.randf_range(-turn,turn)
 			var b:=Basis(Vector3.UP,yaw).scaled(Vector3(w*0.95,rng.randf_range(0.47,0.95),h*0.92))
-			if rng.randf()<coverage and point_open(at):
+			if rng.randf()<coverage*0.23 and point_open(at):
 				var fits:=true
 				for dx in [-0.51,0.51]:
 					for dz in [-0.51,0.51]:
 						if not point_open(at+b*Vector3(dx,0,dz)): fits=false
 				if fits:
 					transforms.append(Transform3D(b,at))
-					colors.append(palette.lerp(Color("#879199"),rng.randf_range(0.0,0.18)).darkened(rng.randf_range(0.02,0.15)) if biome!="forge" else palette.darkened(rng.randf_range(0.02,0.15)))
+					colors.append(palette.lerp(Color.WHITE,0.48).darkened(rng.randf_range(0.02,0.19)))
 			x+=w
 		z+=h
 	var mesh:=MultiMesh.new()
@@ -716,7 +733,7 @@ func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
 		mesh.set_instance_transform(i,transforms[i]); mesh.set_instance_color(i,colors[i])
 	var surface:=MultiMeshInstance3D.new()
 	surface.multimesh=mesh
-	var mat:=GEO.textured(Color.WHITE,STONE,1.7)
+	var mat:=GEO.textured(Color("#dbd6cd"),IRON,1.0)
 	mat.vertex_color_use_as_albedo=true; mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 	surface.material_override=mat
 	surface.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -747,6 +764,38 @@ func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
 		var rock:=GEO.cylinder(self,rng.randf_range(0.13,0.34),rng.randf_range(0.08,0.27),rubble,p,5,0.12)
 		rock.rotation.y=rng.randf_range(0,TAU)
 		rock.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _grave_arch(at:Vector3,rng:RandomNumberGenerator)->void:
+	var root:=Node3D.new();add_child(root);root.position=at
+	root.rotation.y=rng.randf_range(-0.7,0.7)
+	for side in [-1.0,1.0]:
+		var p:=Vector3(side*0.63,0,0)
+		GEO.profile_mesh(root,[Vector2(0.28,0),Vector2(0.28,0.13),Vector2(0.19,0.22),Vector2(0.17,1.45),Vector2(0.24,1.52),Vector2(0.26,1.67)],mats.edge,p,10)
+		for i in 5:
+			var t:=float(i)/5.0
+			var q:=Vector3(side*0.63*(1-t),1.67+sin(t*PI*0.5)*0.83,0)
+			var block:=GEO.box(root,Vector3(0.27,0.25,0.36),mats.stone,q)
+			block.rotation.z=side*t*1.1
+	GEO.box(root,Vector3(0.25,0.32,0.36),mats.edge,Vector3(0,2.47,0))
+	GEO.batch_visuals(root)
+
+func _sable_shrine(at:Vector3)->Node3D:
+	var root:=Node3D.new(); add_child(root); root.position=at
+	var gild:=GEO.material(Color("#a9804a"),0.38,0.45)
+	var black:StandardMaterial3D=mats.dark
+	GEO.cylinder(root,1.25,0.12,black,Vector3(0,0.05,0),16)
+	GEO.cylinder(root,0.90,0.23,mats.stone,Vector3(0,0.24,0),12)
+	GEO.profile_mesh(root,[Vector2(0.46,0),Vector2(0.72,0.18),Vector2(0.57,0.36),Vector2(0.38,0.91),Vector2(0.12,1.23)],black,Vector3(0,0.33,0),12)
+	for i in 8:
+		var angle:=TAU*i/8.0
+		var rib:=GEO.box(root,Vector3(0.07,0.85,0.11),gild,Vector3(sin(angle)*0.48,0.76,cos(angle)*0.48))
+		rib.rotation.y=angle; rib.rotation.x=0.27
+	GEO.sphere(root,0.18,GEO.material(Color("#df9752"),1.1),Vector3(0,1.65,0))
+	var ring:=TorusMesh.new(); ring.inner_radius=1.1;ring.outer_radius=1.17;ring.rings=48;ring.ring_segments=5
+	GEO.instance(root,ring,gild,Vector3(0,0.10,0)).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tag:=Label3D.new();tag.text="RELIQUARY";tag.font_size=24;tag.pixel_size=0.010;tag.position=Vector3(0,2.05,0);tag.billboard=BaseMaterial3D.BILLBOARD_ENABLED;tag.modulate=Color("#d8b184");root.add_child(tag)
+	GEO.batch_visuals(root)
+	return root
 
 func _event_marker(title:String,at:Vector3,color:Color,loom:bool)->Node3D:
 	var node:=Node3D.new(); add_child(node); node.position=at

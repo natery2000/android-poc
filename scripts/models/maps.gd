@@ -15,4 +15,4 @@ static func stock()->Array:
 	return result
 
 static func boss_level(unlocked:int,kind:String)->int:
-	return maxi(12 if kind=="threadless" else (10 if kind=="hart" else 6),clampi(unlocked,1,MAX_TIER))
+	return maxi(14 if kind=="sable" else (12 if kind=="threadless" else (10 if kind=="hart" else 6)),clampi(unlocked,1,MAX_TIER))

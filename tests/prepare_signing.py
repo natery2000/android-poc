@@ -23,3 +23,6 @@ with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
     env.write(f"GODOT_ANDROID_KEYSTORE_DEBUG_PATH={path}\n")
     env.write(f"GODOT_ANDROID_KEYSTORE_DEBUG_USER={alias}\n")
     env.write(f"GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD={password}\n")
+    env.write(f"GODOT_ANDROID_KEYSTORE_RELEASE_PATH={path}\n")
+    env.write(f"GODOT_ANDROID_KEYSTORE_RELEASE_USER={alias}\n")
+    env.write(f"GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD={password}\n")

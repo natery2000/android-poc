@@ -14,6 +14,8 @@ const ACTIVE:=[
 	{"id":"censer","level":4,"short":"VIGIL","desc":"Targeted field; 3 pulses over 1.3s."},
 	{"id":"kilnspite","level":4,"short":"KILN","desc":"3 burning iron splinters; pierce one foe."},
 	{"id":"stormglass","level":2,"short":"GLASS","desc":"Ricocheting motes; one hit per foe per cast."},
+	{"id":"blackhail","level":5,"short":"HAIL","desc":"Targeted frost/void hail field; repeated pulses."},
+	{"id":"sunshard","level":6,"short":"SUN","desc":"Fire/storm bolt jumps to nearby foes."},
 ]
 const SUPPORTS:=[
 	{"id":"weight","name":"Weight","level":1,"desc":"+25% more, +20% cost","more":0.25,"cost":1.2},

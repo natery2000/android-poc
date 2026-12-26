@@ -60,5 +60,5 @@ static func valid_values(values:Variant)->bool:
 	for key in values:
 		if not DEFAULTS.has(key) or not (values[key] is float or values[key] is int): return false
 		var v:float=values[key]
-		if not is_finite(v) or v<0 or v>100000: return false
+		if not is_finite(v) or v< -100 or v>100000: return false
 	return true

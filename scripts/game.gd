@@ -1,4 +1,6 @@
 extends Node3D
+const SOUND=preload("res://scripts/soundscape.gd")
+var sound:Node
 const FX=preload("res://scripts/effects.gd")
 var effects:Array[MeshInstance3D]=[]
 var last_impact:=-1.0
@@ -19,6 +21,11 @@ var save_blocked:=false
 const CONDITIONS = preload("res://scripts/models/conditions.gd")
 const KILN=preload("res://scripts/models/kiln.gd")
 var kiln_remaining:Array=[0,0,0]
+var sable_stage:=0
+var sable_active:=false
+var sable_timer:=0.0
+var sable_remaining:=0
+var sable_done:=false
 const BOOK=preload("res://scripts/models/skillbook.gd")
 signal hit_resolved(event:Dictionary)
 var player_conditions=CONDITIONS.new()
@@ -97,6 +104,7 @@ func _ready() -> void:
 		var path:=PROFILES.path(active_slot)
 		if FileAccess.file_exists(path): save_blocked=not state.load_from(path)
 		else: state.save_to(path)
+	sound=SOUND.new(); add_child(sound)
 	_build_lighting()
 	camera=Camera3D.new()
 	camera.projection=Camera3D.PROJECTION_PERSPECTIVE
@@ -126,6 +134,7 @@ func _ready() -> void:
 	hud.oath_requested.connect(_oath_action)
 	hud.exalt_requested.connect(_exalt_skill)
 	hud.kiln_requested.connect(_craft_kiln)
+	hud.audio_requested.connect(sound.toggle)
 	flash_material=GEO.material(Color("#d5bd8c"),0.8)
 	bolt_material=GEO.material(Color("#ef9d53"),1.5)
 	_build_zone()
@@ -136,23 +145,23 @@ func _build_lighting() -> void:
 	var ambient:=WorldEnvironment.new()
 	var environment:=Environment.new()
 	environment.background_mode=Environment.BG_COLOR
-	environment.background_color=Color("#131a1b")
+	environment.background_color=Color.BLACK
 	environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color=Color("#b8c4cb")
-	environment.ambient_light_energy=0.53
+	environment.ambient_light_energy=0.37
 	ambient.environment=environment
 	add_child(ambient)
 	var light:=DirectionalLight3D.new()
 	light.rotation_degrees=Vector3(-58,-32,0)
 	light.light_color=Color("#e6d7c4")
-	light.light_energy=0.96
+	light.light_energy=1.15
 	light.shadow_enabled=true
 	light.directional_shadow_max_distance=42
 	add_child(light)
 	var fill:=DirectionalLight3D.new()
 	fill.rotation_degrees=Vector3(-32,146,0)
 	fill.light_color=Color("#9eafc4")
-	fill.light_energy=0.31
+	fill.light_energy=0.23
 	add_child(fill)
 
 func _build_zone() -> void:
@@ -161,6 +170,7 @@ func _build_zone() -> void:
 		zone.queue_free()
 	enemies.clear()
 	kiln_remaining=[0,0,0]
+	sable_stage=0; sable_active=false; sable_timer=0.0; sable_remaining=0; sable_done=false
 	drops.clear()
 	projectiles.clear()
 	effects.clear()
@@ -200,7 +210,7 @@ func _build_zone() -> void:
 		world.build_hideout(state.run_seed)
 	elif in_arena:
 		arena_level=MAPS.boss_level(state.map_unlocked,arena_kind)
-		world.build_arena(state.run_seed,state.hart_attempts if arena_kind=="hart" else (state.threadless_attempts if arena_kind=="threadless" else state.pinnacle_attempts),arena_level,arena_kind)
+		world.build_arena(state.run_seed,state.sable_attempts if arena_kind=="sable" else (state.hart_attempts if arena_kind=="hart" else (state.threadless_attempts if arena_kind=="threadless" else state.pinnacle_attempts)),arena_level,arena_kind)
 	else:
 		world.build(state.run_seed,state.map_tier,state.route,state.expedition)
 	hero=HERO.new()
@@ -232,15 +242,13 @@ func _build_zone() -> void:
 	hud.held.clear()
 	hud.messages.clear()
 	if in_hideout:
-		hud.note("Choose a map or pinnacle encounter at the Waygate.")
+		pass
 		if OS.is_debug_build(): print("GRAVENWAKE_HIDEOUT")
 	elif in_arena:
-		hud.note("Avoid the lingering frost. Defeat the Hart." if arena_kind=="hart" else ("Break the tethers and avoid void storms." if arena_kind=="threadless" else "Break two seals. Defeat the Bellkeeper."))
-		if OS.is_debug_build(): print("GRAVENWAKE_THREADLESS " if arena_kind=="threadless" else ("GRAVENWAKE_HART " if arena_kind=="hart" else "GRAVENWAKE_PINNACLE "),state.hart_attempts if arena_kind=="hart" else (state.threadless_attempts if arena_kind=="threadless" else state.pinnacle_attempts))
+		hud.note(world.zone_name)
+		if OS.is_debug_build(): print("GRAVENWAKE_SABLE " if arena_kind=="sable" else ("GRAVENWAKE_THREADLESS " if arena_kind=="threadless" else ("GRAVENWAKE_HART " if arena_kind=="hart" else "GRAVENWAKE_PINNACLE ")),state.sable_attempts if arena_kind=="sable" else (state.hart_attempts if arena_kind=="hart" else (state.threadless_attempts if arena_kind=="threadless" else state.pinnacle_attempts)))
 	else:
-		hud.note("Defeat the guardian and clear %d foes." % world.required_kills)
-		hud.note("T%d — %s" % [state.map_tier,world.zone_name])
-		hud.note("Black Kiln: defeat the three retinues for crafting marks.")
+		hud.note(world.zone_name)
 		if OS.is_debug_build(): print("GRAVENWAKE_MAP ",state.map_tier," ",state.route)
 	if state.refunded_tree:
 		hud.note("Disciplines rebuilt — all talent points refunded.")
@@ -291,6 +299,7 @@ func _physics_process(delta:float) -> void:
 		var stick:=Vector2(Input.get_joy_axis(pad,JOY_AXIS_LEFT_X),Input.get_joy_axis(pad,JOY_AXIS_LEFT_Y))
 		if stick.length()>0.17: direction+=stick
 	hero.move_input=(direction+hud.steer).limit_length()
+	sound.footsteps(delta,hero.move_input.length()>0.15)
 	hero.move_speed=stats.move_speed*player_conditions.move_factor()
 	if not movement_logged and _distance(hero.position,world.start_pos)>0.75:
 		movement_logged=true
@@ -321,6 +330,7 @@ func _physics_process(delta:float) -> void:
 		_update_hunt()
 		_update_loom(delta)
 		_update_fault(delta)
+		_update_sable(delta)
 	if gate_open and hp>0 and _distance(hero.position,world.gate_pos)<1.65:
 		if OS.is_debug_build(): print("GRAVENWAKE_AUTO_EXIT")
 		_go_home()
@@ -352,6 +362,7 @@ func _cast(action:String)->void:
 	if id=="tonic" and (tonics<=0 or hp>=stats.max_health-0.1): return
 	focus-=float(plan.cost)
 	cooldowns[id]=plan.cooldown
+	sound.cast(id)
 	cast_counts[id]=int(cast_counts.get(id,0))+1
 	if hud.is_held(action) and cast_counts[id]>=2 and not repeated_logged.has(id):
 		repeated_logged[id]=true
@@ -392,7 +403,7 @@ func _cast(action:String)->void:
 			var closest=_chain_target(origin,float(plan.range) if i==0 else float(plan.hop_range),seen)
 			if closest==null: break
 			seen[closest.get_instance_id()]=true
-			_beam(origin,closest.position)
+			_track_fx(FX.beam(zone,origin,closest.position,id))
 			origin=closest.position
 			_hit_plan(closest,plan,float(plan.first_factor) if i==0 else pow(float(plan.hop_factor),i))
 	else:
@@ -434,7 +445,7 @@ func _cast_field(plan:Dictionary,at:Vector3)->void:
 	var node:=Node3D.new()
 	zone.add_child(node)
 	node.position=Vector3(at.x,0.08,at.z)
-	FX.field(node,float(plan.field_radius))
+	FX.field(node,float(plan.field_radius),plan.id)
 	GEO.profile_mesh(node,[Vector2(0.30,0),Vector2(0.21,0.15),Vector2(0.27,0.32),Vector2(0.09,0.48)],GEO.material(Color("#8e6640"),0.2,0.35),Vector3.ZERO,10)
 	GEO.sphere(node,0.15,GEO.material(Color("#ff9e54"),1.0),Vector3(0,0.6,0))
 	fields.append({"node":node,"plan":plan,"remaining":plan.pulses,"timer":0.0})
@@ -446,7 +457,7 @@ func _update_fields(delta:float)->void:
 		if field.timer>0: continue
 		var at:Vector3=field.node.position
 		var plan:Dictionary=field.plan
-		_track_fx(FX.area(zone,at,"censer",float(plan.field_radius),Vector3.FORWARD))
+		_track_fx(FX.area(zone,at,plan.id,float(plan.field_radius),Vector3.FORWARD))
 		for enemy in enemies.duplicate():
 			if _distance(at,enemy.position)<=float(plan.field_radius) and world.line_open(at,enemy.position): _hit_plan(enemy,plan)
 		field.remaining-=1
@@ -615,6 +626,7 @@ func _apply_player_damage(amount:float)->void:
 	ward-=absorbed
 	hp=maxf(0,hp-maxf(0,amount-absorbed))
 	hud.hit_flash=0.65
+	sound.hit(combat_clock,true)
 	if hp<=0:
 		hero.move_input=Vector2.ZERO
 		hud.held.clear()
@@ -644,6 +656,7 @@ func _hit(enemy,id:String,factor:=1.0,source:Dictionary={},snapshot:Dictionary={
 	hp=minf(stats.max_health,hp+dealt*float(attacker.get("leech",0)))
 	if dealt>0 and (result.critical or id in ["lance","gloam","kilnspite"] or combat_clock-float(last_impact)<0.0 or combat_clock-float(last_impact)>0.065):
 		last_impact=combat_clock
+		sound.hit(combat_clock,result.critical)
 		_track_fx(FX.impact(zone,enemy.position,id))
 	var damage_label: String=str(roundi(dealt))
 	if result.blocked: damage_label+=" BLOCK"
@@ -674,7 +687,7 @@ func _kill(enemy)->void:
 	var position:Vector3=enemy.position
 	var boss:bool=enemy.kind=="guardian"
 	if boss: boss_defeated=true
-	var levels:int=state.award_xp(roundi((enemy.reward+state.map_tier-1)*float(world.risk.xp)))
+	var levels:int=state.award_xp(roundi((enemy.reward+state.map_tier-1)*float(world.risk.xp)*0.72))
 	for id in state.award_mastery(enemy.last_skill):
 		hud.note(COMBAT.SKILLS[id].name+" mastery "+str(state.skill_rank(id)))
 	state.dust+=roundi((2 if boss else (2 if enemy.elite else 1))*float(world.risk.loot))
@@ -684,14 +697,15 @@ func _kill(enemy)->void:
 	elif enemy.elite or kills%5==0:
 		state.shards+=1
 	if levels>0:
+		sound.play("unique",-16.0)
 		_recalculate(true)
 		hud.note("Level %d — talent point earned" % state.level)
 		for def in BOOK.ACTIVE:
 			if int(def.level)>state.level-levels and int(def.level)<=state.level:
 				hud.note("Learned "+COMBAT.SKILLS[def.id].name)
-	if kills%4==0:
+	if kills%5==0:
 		tonics=mini(3,tonics+1)
-	var expected:float=0.65*float(world.risk.loot)
+	var expected:float=0.60*float(world.risk.loot)
 	var guarantee:bool=boss or enemy.elite or kills==1
 	var count:=floori(expected)+(1 if rng.randf()<fmod(expected,1.0) else 0)
 	if guarantee: count=maxi(1,count)
@@ -757,9 +771,12 @@ func _oath_action(action:String,index:int)->void:
 				if OS.is_debug_build(): print("GRAVENWAKE_CACHE_CLAIM_ALL ",claimed)
 		"loom_normal","loom_risk":
 			if hud.modal=="" and _loom_ready(): _start_loom(action=="loom_risk")
-		"enter","hart","threadless":
+		"enter","hart","threadless","sable":
 			if not in_hideout or hud.modal!="oath": return
-			if action=="hart":
+			if action=="sable":
+				if not state.begin_sable(): return
+				arena_kind="sable"
+			elif action=="hart":
 				if not state.begin_hart(): return
 				arena_kind="hart"
 			elif action=="threadless":
@@ -771,7 +788,7 @@ func _oath_action(action:String,index:int)->void:
 			_save()
 			in_hideout=false
 			in_arena=true
-			_loading("Entering the Winter Court…" if arena_kind=="hart" else ("Entering the Unwoven Vault…" if arena_kind=="threadless" else "Entering the Hollow Belfry…"))
+			_loading("Entering the Black Reliquary…" if arena_kind=="sable" else ("Entering the Winter Court…" if arena_kind=="hart" else ("Entering the Unwoven Vault…" if arena_kind=="threadless" else "Entering the Hollow Belfry…")))
 			await get_tree().process_frame
 			await get_tree().process_frame
 			_build_zone()
@@ -854,6 +871,23 @@ func _update_fault(delta:float)->void:
 		_pulse(at,3.0,Color("#8fc278"))
 		hud.note("Gravefault %d/3 — the burrow opens." % fault_stage)
 		if OS.is_debug_build(): print("GRAVENWAKE_GRAVEFAULT ",fault_stage)
+
+func _update_sable(delta:float)->void:
+	if sable_done or not world.layout.has("procession_pos"): return
+	var at:Vector3=world.layout.procession_pos
+	if not sable_active:
+		if _distance(hero.position,at)>3.2 or not _room_clear(at) or loom_active or oath_remaining>0 or fault_remaining>0: return
+		sable_active=true; sable_timer=1.1
+		_pulse(at,3.2,Color("#b97c41"))
+	if sable_remaining>0 or _distance(hero.position,at)>8.0: return
+	sable_timer-=delta
+	if sable_timer>0: return
+	sable_stage+=1
+	var style:String=["sable_ember","sable_frost","sable_void"][sable_stage-1]
+	var at_spawn:Vector3=world.safe_spawn(at+Vector3(0,0,-2.5),at)
+	_spawn_encounter("guardian",at_spawn,{"health":1.15+0.12*sable_stage,"damage":0.8,"speed":1.0},false,"sable_trial",MAPS.area_level(state.map_tier),style)
+	sable_remaining=1
+	_pulse(at_spawn,2.2,Color("#e8b572"))
 
 func _exalt_skill(id:String)->void:
 	if in_hideout and hud.modal=="exalt_confirm" and state.exalt(id):
@@ -947,7 +981,7 @@ func _update_hunt()->void:
 
 func _deal_enemy_damage(enemy,amount:float)->bool:
 	if enemy.shielded: return false
-	if in_arena and arena_kind in ["bellkeeper","threadless"] and enemy==arena_boss and arena_phase<2:
+	if in_arena and arena_kind in ["bellkeeper","threadless","sable"] and enemy==arena_boss and arena_phase<2:
 		var threshold:float=enemy.max_hp*(0.70 if arena_phase==0 else 0.35)
 		if float(enemy.hp)-amount<=threshold:
 			enemy.damage(maxf(0,float(enemy.hp)-threshold))
@@ -959,7 +993,7 @@ func _deal_enemy_damage(enemy,amount:float)->bool:
 			enemy.recovery=0.5
 			var risk:Dictionary={"health":1.0+0.2*arena_phase,"damage":0.85,"speed":1.0}
 			for side in [-1,1]:
-				_spawn_encounter("warden" if arena_phase==1 else "caster",Vector3(side*5,0.08,-4 if arena_phase==1 else 3),risk,true,"seal",arena_level)
+				_spawn_encounter("shellback" if arena_kind=="sable" and arena_phase==1 else ("spitter" if arena_kind=="sable" else ("warden" if arena_phase==1 else "caster")),Vector3(side*5,0.08,-4 if arena_phase==1 else 3),risk,true,"seal",arena_level)
 			hud.note("The Threadless is tethered — sever both keepers." if arena_kind=="threadless" else "The Bellkeeper is sealed — slay both attendants.")
 			if OS.is_debug_build(): print("GRAVENWAKE_PINNACLE_PHASE ",arena_phase)
 			return false
@@ -970,6 +1004,15 @@ func _kill_encounter(enemy)->void:
 	enemies.erase(enemy)
 	enemy.queue_free()
 	match type:
+		"sable_trial":
+			sable_remaining=0
+			if sable_stage>=3:
+				sable_done=true; world.finish_event("procession")
+				if state.claim_sable():
+					hud.note("+1 Procession seal"); _save()
+					if OS.is_debug_build(): print("GRAVENWAKE_SABLE_CLEAR")
+			else:
+				sable_timer=1.1
 		"loom":
 			loom_remaining=maxi(0,loom_remaining-1)
 		"fault":
@@ -1025,6 +1068,10 @@ func _kill_encounter(enemy)->void:
 					hud.note("Threadless defeated — Binding Page and gear cached.")
 					_save()
 					if OS.is_debug_build(): print("GRAVENWAKE_THREADLESS_VICTORY")
+			elif arena_kind=="sable":
+				if state.claim_sable_boss():
+					hud.note("Sable Regent slain"); _save()
+					if OS.is_debug_build(): print("GRAVENWAKE_SABLE_VICTORY")
 			elif state.claim_pinnacle():
 				hud.note("Bellkeeper defeated — two rewards cached.")
 				_save()
@@ -1048,6 +1095,7 @@ func _update_drops(delta:float) -> void:
 		if _distance(hero.position,drop.node.position)>=1.85: continue
 		var collected:String=state.collect(drop.item)
 		if collected!="":
+			sound.loot(combat_clock,int(drop.item.rarity))
 			hud.note(("Auto-salvaged: " if collected=="salvaged" else "Acquired: ")+str(drop.item.name))
 			drop.node.queue_free()
 			drops.remove_at(i)
@@ -1105,6 +1153,7 @@ func _recalculate(heal:bool=false) -> void:
 func _craft_kiln(index:int,line:int,family:int,item_id:String)->void:
 	if not in_hideout or transitioning or hp<=0 or save_blocked or hud.modal!="kiln" or index<0 or index>=state.inventory.size() or state.inventory[index].id!=item_id: return
 	if state.craft_kiln(index,line,family,rng):
+		sound.play("craft",-10.0)
 		hud.note("Recast complete. Other affixes preserved.")
 		hud.compare_report.clear()
 		_save()
@@ -1230,6 +1279,7 @@ func _restart() -> void:
 		await _go_home()
 
 func _loading(message:String)->void:
+	sound.play("portal",-16.0)
 	transitioning=true
 	hero.move_input=Vector2.ZERO
 	hud.modal="loading"
@@ -1303,6 +1353,7 @@ func _save() -> void:
 			push_warning("Could not save character")
 
 func _refresh_hud() -> void:
+	hud.audio_enabled=sound.enabled
 	hud.health=hp
 	hud.max_health=stats.max_health
 	hud.focus=focus
@@ -1338,7 +1389,11 @@ func _refresh_hud() -> void:
 	hud.area_level=0 if in_hideout else (arena_level if in_arena else MAPS.area_level(state.map_tier))
 	hud.near_portal=_distance(hero.position,world.gate_pos)<3.2
 	hud.oath_info={"stage":oath_stage,"remaining":oath_remaining,"banked":oath_banked,"near":_near_bell(),"safe":_bell_safe(),"countdown":oath_countdown,"done":arena_done,"phase":arena_phase,"seal":arena_shield,"save_ok":not save_blocked}
+	hud.sable_info={"present":world.layout.has("procession_pos"),"stage":sable_stage,"active":sable_active,"done":sable_done}
 	hud.kiln_remaining=kiln_remaining.duplicate()
+	hud.kiln_present=not world.layout.get("kiln_positions",[]).is_empty()
+	var sable_pos:Vector3=world.layout.get("procession_pos",Vector3.INF)
+	hud.map_sable=Vector2(sable_pos.x,sable_pos.z) if not sable_done else Vector2.INF
 	hud.map_kiln.clear()
 	for family in world.layout.get("kiln_positions",[]).size():
 		var at:Vector3=world.layout.kiln_positions[family]

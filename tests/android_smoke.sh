@@ -356,19 +356,19 @@ sleep 4
 tap_ui 995 39
 wait_for_marker GRAVENWAKE_SKILLBOOK 20
 sleep 2
-tap_ui 300 518
+tap_ui 300 492
 wait_for_marker "GRAVENWAKE_BIND fault" 20
 tap_ui 500 147
 sleep 2
-tap_ui 300 554
+tap_ui 300 525
 wait_for_marker "GRAVENWAKE_BIND censer" 20
 tap_ui 755 147
 sleep 2
-tap_ui 300 626
+tap_ui 300 591
 wait_for_marker "GRAVENWAKE_BIND stormglass" 20
 tap_ui 1010 147
 sleep 2
-tap_ui 300 590
+tap_ui 300 558
 wait_for_marker "GRAVENWAKE_BIND kilnspite" 20
 tap_ui 1140 87
 sleep 2
@@ -386,7 +386,7 @@ tap_ui 1183 613
 wait_for_marker "GRAVENWAKE_SKILL fault" 20
 tap_ui 1052 620
 wait_for_marker "GRAVENWAKE_SKILL censer" 20
-adb shell input swipe "$fx" "$fy" "$fx" "$fy" 3000
+adb shell input swipe "$fx" "$fy" "$fx" "$fy" 8000
 wait_for_marker "GRAVENWAKE_SKILL stormglass" 20
 wait_for_marker "GRAVENWAKE_HOLD_REPEAT stormglass" 20
 tap_ui 850 39
@@ -399,7 +399,7 @@ tap_ui 460 39
 wait_for_marker GRAVENWAKE_OATH_PANEL 20
 sleep 2
 adb exec-out screencap -p > build/emulator-smoke/oath.png
-tap_ui 360 392
+tap_ui 360 420
 wait_for_marker "GRAVENWAKE_PINNACLE 1" 60
 sleep 5
 adb exec-out screencap -p > build/emulator-smoke/belfry.png
@@ -412,7 +412,7 @@ sleep 3
 tap_ui 460 39
 wait_for_marker GRAVENWAKE_OATH_PANEL 20
 sleep 2
-tap_ui 360 545
+tap_ui 360 529
 wait_for_marker "GRAVENWAKE_HART 1" 60
 sleep 5
 adb exec-out screencap -p > build/emulator-smoke/hart.png
@@ -425,7 +425,7 @@ sleep 3
 tap_ui 460 39
 wait_for_marker GRAVENWAKE_OATH_PANEL 20
 sleep 2
-tap_ui 360 240
+tap_ui 360 311
 wait_for_marker "GRAVENWAKE_THREADLESS 1" 60
 sleep 5
 adb exec-out screencap -p > build/emulator-smoke/threadless.png

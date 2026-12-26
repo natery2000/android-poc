@@ -1,5 +1,12 @@
 extends RefCounted
 const KILN=preload("res://scripts/models/kiln.gd")
+const SABLE_COST:=4
+var sable_marks:=0
+var sable_claimed:=-1
+var sable_wins:=0
+var sable_attempts:=0
+var sable_boss_wins:=0
+var sable_boss_claim:=0
 var kiln_marks:Array=KILN.marks()
 var kiln_expedition:=-1
 var kiln_claimed:=0
@@ -69,6 +76,7 @@ var mastery:Dictionary={}
 var links:Dictionary={}
 
 func initialize(seed_value := 743127) -> void:
+	sable_marks=0; sable_claimed=-1; sable_wins=0; sable_attempts=0; sable_boss_wins=0; sable_boss_claim=0
 	kiln_marks=KILN.marks(); kiln_expedition=-1; kiln_claimed=0; kiln_clears=0
 	level = 1
 	xp = 0
@@ -396,6 +404,32 @@ func claim_fault()->bool:
 	oath_cache.append(unique if not unique.is_empty() else ITEMS.roll(r,ilvl,3))
 	return true
 
+func claim_sable()->bool:
+	if expedition<=0 or sable_claimed==expedition: return false
+	sable_claimed=expedition; sable_marks+=1; sable_wins+=1
+	shards+=2
+	return true
+
+func can_begin_sable()->bool:
+	return sable_marks>=SABLE_COST and map_unlocked>=8 and oath_cache.size()<=CACHE_CAPACITY-2
+
+func begin_sable()->bool:
+	if not can_begin_sable(): return false
+	sable_marks-=SABLE_COST; sable_attempts+=1
+	return true
+
+func claim_sable_boss()->bool:
+	if sable_attempts<=0 or sable_boss_claim>=sable_attempts or oath_cache.size()>CACHE_CAPACITY-2: return false
+	sable_boss_claim=sable_attempts; sable_boss_wins+=1
+	dust+=40; shards+=10; sigils+=4
+	var r:=RandomNumberGenerator.new()
+	r.seed=run_seed+sable_attempts*613741
+	var ilvl:=MAPS.item_level(MAPS.boss_level(map_unlocked,"sable"),false,true)
+	var unique:=ITEMS.unique_drop(r,ilvl,"sable")
+	oath_cache.append(ITEMS.roll(r,ilvl,3))
+	oath_cache.append(unique if not unique.is_empty() else ITEMS.roll(r,ilvl,3))
+	return true
+
 func can_begin_threadless()->bool:
 	return loom_threads>=LOOM_COST and oath_cache.size()<=CACHE_CAPACITY-2
 
@@ -567,11 +601,11 @@ func refund_talent(id:String)->bool:
 	return true
 
 func to_dict() -> Dictionary:
-	return {"version":9,"kiln_marks":kiln_marks,"kiln_expedition":kiln_expedition,"kiln_claimed":kiln_claimed,"kiln_clears":kiln_clears,"loom_threads":loom_threads,"loom_claimed":loom_claimed,"loom_wins":loom_wins,"threadless_attempts":threadless_attempts,"threadless_wins":threadless_wins,"threadless_claim_attempt":threadless_claim_attempt,"sigil_pages":sigil_pages,"exalted_skill":exalted_skill,"fault_claimed":fault_claimed,"fault_wins":fault_wins,"map_tier":map_tier,"map_unlocked":map_unlocked,"map_stock":map_stock,"completed_tiers":completed_tiers,"map_rewarded":map_rewarded,"hunt_marks":hunt_marks,"hunt_claimed":hunt_claimed,"hunt_kills":hunt_kills,"hart_attempts":hart_attempts,"hart_wins":hart_wins,"hart_claim_attempt":hart_claim_attempt,"oath_seals":oath_seals,"oath_attempted":oath_attempted,"oath_claimed":oath_claimed,"oath_attempts":oath_attempts,"oath_wins":oath_wins,"pinnacle_attempts":pinnacle_attempts,"pinnacle_wins":pinnacle_wins,"pinnacle_claim_attempt":pinnacle_claim_attempt,"oath_cache":oath_cache,"auto_salvage":auto_salvage,"route":route,"expedition":expedition,"locked_items":locked_items,"level":level,"xp":xp,"points":points,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
+	return {"version":10,"sable_marks":sable_marks,"sable_claimed":sable_claimed,"sable_wins":sable_wins,"sable_attempts":sable_attempts,"sable_boss_wins":sable_boss_wins,"sable_boss_claim":sable_boss_claim,"kiln_marks":kiln_marks,"kiln_expedition":kiln_expedition,"kiln_claimed":kiln_claimed,"kiln_clears":kiln_clears,"loom_threads":loom_threads,"loom_claimed":loom_claimed,"loom_wins":loom_wins,"threadless_attempts":threadless_attempts,"threadless_wins":threadless_wins,"threadless_claim_attempt":threadless_claim_attempt,"sigil_pages":sigil_pages,"exalted_skill":exalted_skill,"fault_claimed":fault_claimed,"fault_wins":fault_wins,"map_tier":map_tier,"map_unlocked":map_unlocked,"map_stock":map_stock,"completed_tiers":completed_tiers,"map_rewarded":map_rewarded,"hunt_marks":hunt_marks,"hunt_claimed":hunt_claimed,"hunt_kills":hunt_kills,"hart_attempts":hart_attempts,"hart_wins":hart_wins,"hart_claim_attempt":hart_claim_attempt,"oath_seals":oath_seals,"oath_attempted":oath_attempted,"oath_claimed":oath_claimed,"oath_attempts":oath_attempts,"oath_wins":oath_wins,"pinnacle_attempts":pinnacle_attempts,"pinnacle_wins":pinnacle_wins,"pinnacle_claim_attempt":pinnacle_claim_attempt,"oath_cache":oath_cache,"auto_salvage":auto_salvage,"route":route,"expedition":expedition,"locked_items":locked_items,"level":level,"xp":xp,"points":points,"dust":dust,"shards":shards,"sigils":sigils,"seed":run_seed,"inventory":inventory,"equipment":equipment,"allocated":allocated,"loadout":loadout,"mastery":mastery,"links":links}
 
 func restore(data: Dictionary) -> bool:
 	var version:=int(data.get("version",0))
-	if version not in [1,2,3,4,5,6,7,8,9]:
+	if version not in [1,2,3,4,5,6,7,8,9,10]:
 		return false
 	if not (data.get("inventory") is Array and data.get("equipment") is Dictionary and data.get("allocated") is Array):
 		return false
@@ -619,6 +653,12 @@ func restore(data: Dictionary) -> bool:
 	expedition=clampi(int(data.get("expedition",0)),0,1000000000) if version>=4 else 0
 	route=clampi(int(data.get("route",0)),0,2) if version>=4 else 0
 	kiln_marks=KILN.marks()
+	sable_marks=clampi(int(data.get("sable_marks",0)),0,1000000)
+	sable_claimed=clampi(int(data.get("sable_claimed",-1)),-1,expedition)
+	sable_wins=clampi(int(data.get("sable_wins",0)),0,1000000000)
+	sable_attempts=clampi(int(data.get("sable_attempts",0)),0,1000000000)
+	sable_boss_wins=clampi(int(data.get("sable_boss_wins",0)),0,sable_attempts)
+	sable_boss_claim=clampi(int(data.get("sable_boss_claim",0)),0,sable_attempts)
 	var saved_marks:Variant=data.get("kiln_marks") if version>=9 else null
 	if saved_marks is Array and saved_marks.size()==3:
 		for k in 3:

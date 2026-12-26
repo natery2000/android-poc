@@ -42,6 +42,16 @@ const BASES := [
 	{"id":"u_winter","name":"Winter's Testament","slot":"armor","stats":{"ward":48,"armor":29,"max_health":20},"implicit":{"frost_inc":0.38,"frost_res":0.3,"ward_inc":0.2},"unique_only":true,"source":"hart","min_level":12,"chance":0.13},
 	{"id":"u_codex","name":"The Unspun Codex","slot":"offhand","stats":{"spell_power":17,"ward":25},"implicit":{"duration_inc":0.65,"spell_crit_chance":0.1,"projectile_inc":0.3,"penetration":0.1},"unique_only":true,"source":"threadless","min_level":14,"chance":0.1},
 
+	{"id":"u_sable_crown","name":"Crown of the Procession","slot":"head","stats":{"ward":32,"max_focus":16},"implicit":{"void_inc":0.42,"duration_inc":0.35,"health_inc":-0.1},"unique_only":true,"source":"sable","min_level":14,"chance":0.14},
+	{"id":"u_ashen_heart","name":"Heart of the Cauterized Sun","slot":"charm","stats":{"spell_power":15,"max_focus":12},"implicit":{"fire_inc":0.42,"storm_inc":0.22,"penetration":0.08,"void_res":-0.12},"unique_only":true,"source":"sable","min_level":16,"chance":0.1},
+	{"id":"u_mourning_chain","name":"Mourning Chain","slot":"offhand","stats":{"ward":25,"spell_power":10},"implicit":{"chain_count":2,"cast_speed":0.19,"projectile_speed_inc":-0.15},"unique_only":true,"source":"sable","min_level":12,"chance":0.16},
+	{"id":"u_bonebrace","name":"Bonebrace","slot":"hands","stats":{"armor":12,"max_health":11},"implicit":{"physical_inc":0.28,"leech":0.035,"cast_speed":-0.1},"unique_only":true,"source":"global","min_level":5,"chance":0.0015},
+	{"id":"u_snowblind","name":"Snowblind","slot":"weapon","stats":{"spell_power":19,"power":3},"implicit":{"frost_inc":0.27,"area_inc":0.25,"ailment_inc":0.18,"fire_inc":-0.15},"unique_only":true,"source":"global","min_level":8,"chance":0.0011},
+	{"id":"u_votive","name":"Votive Reliquary","slot":"offhand","stats":{"ward":37,"max_focus":16},"implicit":{"ward_inc":0.25,"focus_regen":2.4,"block":0.06},"unique_only":true,"source":"global","min_level":7,"chance":0.0014},
+	{"id":"u_ironpilgrim","name":"Iron Pilgrim","slot":"armor","stats":{"armor":42,"max_health":40},"implicit":{"health_inc":0.12,"fire_res":0.18,"move_speed":-0.4},"unique_only":true,"source":"global","min_level":10,"chance":0.001},
+	{"id":"u_undertow","name":"Undertow","slot":"ring","stats":{"spell_power":7,"ward":12},"implicit":{"void_inc":0.27,"spell_crit_chance":0.055,"frost_res":0.1},"unique_only":true,"source":"global","min_level":9,"chance":0.0012},
+	{"id":"u_candlewax","name":"Candlewax Treads","slot":"feet","stats":{"evasion":20,"ward":12},"implicit":{"move_speed":0.7,"recovery_inc":0.12,"frost_res":-0.08},"unique_only":true,"source":"global","min_level":4,"chance":0.002},
+	{"id":"u_glint","name":"Last Glint","slot":"ring","stats":{"max_focus":17,"spell_power":5},"implicit":{"projectile_count":1,"projectile_speed_inc":0.22,"projectile_inc":0.17,"health_inc":-0.05},"unique_only":true,"source":"global","min_level":15,"chance":0.00065},
 ]
 const AFFIXES := [
 	{"id":"force","name":"Keen","stat":"power","min":2,"max":5,"side":"prefix","group":"power","level":1,"weight":100,"slots":["*"]},
@@ -286,6 +296,13 @@ static func kiln_craft(item:Dictionary,line:int,family:int,rng:RandomNumberGener
 	if not valid(item): return {}
 	var pool:=kiln_pool(item,line,family)
 	if pool.is_empty(): return {}
+	if rng.randf()<0.25:
+		var candidate:=item.duplicate(true)
+		var side:="prefix" if line==-1 else "suffix"
+		if line>=0:
+			side=candidate.affixes[line].side; candidate.affixes.remove_at(line)
+		var other:=eligible(candidate).filter(func(def): return def.side==side and KILN.family(def.stat)!=family)
+		if not other.is_empty(): pool.assign(other)
 	var sum:=0
 	for def in pool: sum+=int(def.weight)
 	var draw:=rng.randi_range(1,sum)

@@ -12,3 +12,5 @@ export_credentials.cfg
 *.p12
 *.jks
 *signing-bundle*.json
+
+/android/

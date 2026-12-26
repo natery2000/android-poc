@@ -193,3 +193,14 @@ Or paste the JSON privately into the repository's Actions secret with that name.
 4. **Distribution** — in-app save export/import and release QA; owner-controlled signing is now required.
 
 No multiplayer, trading, campaign, audio or real mobile hardware benchmark yet. Balance and graphics remain provisional. Linked modifiers and rank choices are deliberately free to reconfigure within learned/cap constraints for testing; final acquisition economics and progression tuning remain open.
+
+## 1.2.0 — Sable Procession
+
+- **The Sable Procession** occurs every expedition: approach a cleared reliquary chamber to automatically awaken three sequential champions (fire, frost, void). Each full sequence banks one seal. Four seals unlock the Black Reliquary at map unlock tier 8; the Regent fight is level 14+ with two ward phases. No activation button, no surrounding swarm at start. Boss drops three exclusive uniques at independent weighted probabilities.
+- Black Kiln is now legacy (50% after first map). Targeted line remains intact; 75% preferred-family / 25% off-family where eligible. No cost/yield nerf, no collateral line corruption. All tiers and original item level gates preserved.
+- Blackhail (level 5) is repeated frost/void area hail with duration, area and pulse scaling. Sunshard (level 6) is hybrid fire/storm chaining spell. Stormglass velocity 2.85 instead of 4.8 (40.6% slower); speed scaling capped at 2.8x for that skill only. Ember Lance and Gloam Orb reduced ~10% and ~7% in hit scaling; map XP ×0.72, ground drop expectation 0.60, tonic replenishment every fifth kill.
+- Five-by-five map sites, approximately 14–25 chambers; dense legacy events optional. Terrain exists only inside the footprint; outside is black void. Realistic original texture art (slate, masonry, packed earth and steel); a more detailed custom articulated hero (separate arms, shin pivots, cape, visored helm). Layered animated soft cloud VFX and original synthesized SFX/ambient wind, switchable in Menu. Art remains optimized stylized 3D, not photorealistic skeletal animation. No external audio or game assets.
+- Six discipline clusters, 38 added talents including Void, Affliction, Area and additional capstones. Existing IDs unchanged. Ten new uniques (seven global, three Regent exclusive), with several tradeoffs. Save schema 10 supports prior versions.
+- Android code 12, package and persistent certificate unchanged. GitHub Actions also prepares a separate non-debug signed Google Play AAB, validates bundle manifest and native ELF alignment, and assembles a listing kit. No Play upload or publication. Account details, privacy URL and disclosures need owner review. Test actual low-end phone performance before release.
+
+Source textures/key art created specifically for this game. Audio samples generated from tools/render_audio.py (no external recordings); source media in art/ are game assets, not compiled application binaries.

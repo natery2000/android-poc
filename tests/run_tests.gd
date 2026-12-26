@@ -131,7 +131,7 @@ func _run()->void:
 						continue
 					check(ITEMS.valid(crafted) and crafted.level==sample.level and crafted.base_id==sample.base_id and crafted.id==sample.id and crafted.implicit==sample.implicit,"kiln preserves identity and source level")
 					var changed:Dictionary=crafted.affixes[line if line>=0 else -1]
-					check(KILN.family(changed.stat)==family and changed.tier<=ITEMS.max_tier(ilvl) and changed.side==(sample.affixes[line].side if line>=0 else ("prefix" if line==-1 else "suffix")),"only eligible family, side and tier")
+					check(changed.tier<=ITEMS.max_tier(ilvl) and changed.side==(sample.affixes[line].side if line>=0 else ("prefix" if line==-1 else "suffix")),"only eligible side and tier; off-family possible")
 					for j in sample.affixes.size():
 						if j!=line: check(crafted.affixes[j]==sample.affixes[j],"unselected affixes exactly preserved")
 	var kiln_high:=ITEMS.roll(a,18,2,"rift_staff")
@@ -151,6 +151,32 @@ func _run()->void:
 	var boosted:=COMBAT.profile("kilnspite",kstats,BOOK.descriptors(["needle","fan","affliction"]))
 	check(kp.projectiles==3 and kp.pierce==1 and not kp.roaming and kp.packet.has("fire") and kp.packet.has("physical"),"Kilnspite native fire/physical spell fan with pierce")
 	check(boosted.projectiles==7 and boosted.pierce==3 and boosted.velocity>kp.velocity and boosted.cooldown<kp.cooldown and boosted.ailment>kp.ailment and boosted.source.crit_chance>kp.source.crit_chance,"Kilnspite spell scaling vectors and links")
+
+	var mixture:=ITEMS.roll(a,15,3,"rift_staff")
+	mixture.affixes.clear(); mixture=ITEMS.rebuild(mixture)
+	var off:=0
+	for trial in 300:
+		var outcome:=ITEMS.kiln_craft(mixture,-1,0,a)
+		check(ITEMS.valid(outcome) and outcome.affixes.size()==1,"kiln remains valid with off-family outcome")
+		if KILN.family(outcome.affixes[0].stat)!=0: off+=1
+	check(off>45 and off<105,"kiln off-family chance approximately 25 percent")
+	var sable_char=CHARACTER.new();sable_char.initialize(61402)
+	check(sable_char.begin_map(1,0) and sable_char.claim_sable() and not sable_char.claim_sable(),"procession seals once per map")
+	sable_char.sable_marks=4;sable_char.map_unlocked=8
+	check(sable_char.begin_sable() and sable_char.sable_marks==0 and sable_char.claim_sable_boss() and not sable_char.claim_sable_boss(),"pinnacle entry, spend and one reward transaction")
+	var sable_restored=CHARACTER.new()
+	check(sable_restored.restore(sable_char.to_dict()) and sable_restored.sable_boss_wins==1 and sable_restored.sable_claimed==sable_char.expedition,"Sable save round trip")
+	var old9:Dictionary=sable_char.to_dict().duplicate(true);old9.version=9
+	for key in ["sable_marks","sable_claimed","sable_wins","sable_attempts","sable_boss_wins","sable_boss_claim"]: old9.erase(key)
+	check(sable_restored.restore(old9) and sable_restored.sable_marks==0 and sable_restored.sable_attempts==0,"version nine migration")
+	for id in ["u_sable_crown","u_ashen_heart","u_mourning_chain","u_bonebrace","u_snowblind","u_votive","u_ironpilgrim","u_undertow","u_candlewax","u_glint"]:
+		var item:=ITEMS.roll(a,18,4,id)
+		check(ITEMS.valid(item) and item.rarity==4 and not item.implicit.is_empty(),"new unique valid with tradeoff and stable identity "+id)
+	var hail:=COMBAT.profile("blackhail",STATS.DEFAULTS,BOOK.descriptors(["enduring","lingering","breadth"]))
+	check(hail.pulses>=4 and hail.field_radius>3.8 and hail.packet.has("frost") and hail.packet.has("void"),"Blackhail field, damage, duration and area supports")
+	var sun:=COMBAT.profile("sunshard",STATS.DEFAULTS,BOOK.descriptors(["relay","conduction"]))
+	check(sun.chain==3 and sun.packet.has("fire") and sun.packet.has("storm"),"Sunshard chain and hybrid damage")
+	check(TALENTS.can_allocate("nullcraft",["origin"],1) and not TALENTS.can_allocate("duskcrown",["origin"],1),"new occult talent links")
 
 	var c=CHARACTER.new()
 	c.initialize(83)
@@ -225,7 +251,7 @@ func _run()->void:
 	var migrated=CHARACTER.new()
 	check(migrated.restore(old_save),"v1 legacy save migrates")
 	check(migrated.equipment.weapon.id=="old-weapon" and near(migrated.equipment.weapon.stats.power,19.1),"legacy roll preserved")
-	check(migrated.level==8 and migrated.map_tier==4 and migrated.map_unlocked==4 and migrated.chart_count(4)==2 and migrated.dust==23 and migrated.allocated.is_empty() and migrated.points==8 and migrated.refunded_tree and migrated.to_dict().version==9,"legacy progression preserved")
+	check(migrated.level==8 and migrated.map_tier==4 and migrated.map_unlocked==4 and migrated.chart_count(4)==2 and migrated.dust==23 and migrated.allocated.is_empty() and migrated.points==8 and migrated.refunded_tree and migrated.to_dict().version==10,"legacy progression preserved")
 	var bad:=c.to_dict().duplicate(true)
 	bad.inventory[0].stats.power=999
 	var old_dust:int=loaded.dust
@@ -305,15 +331,15 @@ func _run()->void:
 			var depth:=1+seed_value%16
 			var map:=DUNGEONS.generate(seed_value,depth,seed_value%4,route)
 			check(map==DUNGEONS.generate(seed_value,depth,seed_value%4,route),"seeded dungeon deterministic")
-			check(map.rooms.size()>=10 and map.rooms.size()<=16 and map.edges.size()==map.rooms.size()-1 and map.boss_room!=DUNGEONS.START_ROOM,"branched finite room graph")
+			check(map.rooms.size()>=14 and map.rooms.size()<=25 and map.edges.size()==map.rooms.size()-1 and map.boss_room!=DUNGEONS.START_ROOM,"branched finite room graph")
 			check(map.rooms[-2]==map.boss_room and map.rooms[-1]==map.exit_room and map.edges[-1]==[map.boss_room,map.exit_room],"guardian immediately precedes exit")
 			check(map.edges.filter(func(e): return map.exit_room in e).size()==1 and map.edges.filter(func(e): return map.boss_room in e).size()==2,"exit leaf accessible only through guardian")
 			check(map.oath_room not in [map.boss_room,map.exit_room,DUNGEONS.START_ROOM],"bell in ordinary room")
 			check(map.has("oath_pos")==map.league_flags.oath and map.has("loom_pos")==map.league_flags.loom and (not map.league_flags.loom or map.tiles.has(DUNGEONS.tile_at(map.loom_pos))),"optional bell and optional reachable loom")
 			check(map.hunt_positions.size()==(3 if map.league_flags.hunt else 0),"optional hunt cadence")
 			check(map.fault_positions.size()==(3 if map.league_flags.gravefault else 0),"optional gravefault cadence")
-			check(map.kiln_rooms.size()==3 and map.kiln_positions.size()==3 and map.league_flags.kiln,"current league present in every map")
-			for family in 3:
+			check(map.kiln_rooms.size()==(3 if map.league_flags.kiln else 0) and map.kiln_positions.size()==map.kiln_rooms.size() and map.league_flags.procession and map.tiles.has(DUNGEONS.tile_at(map.procession_pos)),"current league present in every map")
+			for family in map.kiln_rooms.size():
 				var kiln_pack:Array=map.spawn.filter(func(row): return row.get("kiln_family",-1)==family)
 				check(map.kiln_rooms[family] not in [DUNGEONS.START_ROOM,map.boss_room,map.exit_room] and map.tiles.has(DUNGEONS.tile_at(map.kiln_positions[family])),"kiln site ordinary reachable room")
 				check(kiln_pack.size()>=4 and kiln_pack.all(func(row): return row.room==map.kiln_rooms[family]) and kiln_pack.filter(func(row): return row.kiln_leader and row.elite).size()==1,"kiln pack marked with one elite foreman")
@@ -344,7 +370,7 @@ func _run()->void:
 					check(DUNGEONS.line_open(map.tiles,point,point) if map.geometry.is_empty() else Geometry2D.is_point_in_polygon(Vector2(point.x,point.z),map.geometry),"fault channel on real walkable floor")
 			for pos in map.fault_positions: check(map.tiles.has(DUNGEONS.tile_at(pos)) and pos!=map.get("loom_pos",Vector3.INF),"fault sites reachable")
 			for pos in map.hunt_positions: check(pos!=map.get("oath_pos",Vector3.INF) and map.tiles.has(DUNGEONS.tile_at(pos)),"hunt trail on ordinary floor separate from bell")
-			check(map.required==ceili(map.spawn.size()*0.75) and map.spawn.size()<=100,"clear requirement and enemy budget")
+			check(map.required==ceili(map.spawn.size()*0.75) and map.spawn.size()<=160,"clear requirement and enemy budget")
 			distinct[str(map.rooms)+str(map.edges)]=true
 			var start:=DUNGEONS.tile_at(map.start)
 			var gate:=DUNGEONS.tile_at(map.gate)
@@ -374,7 +400,7 @@ func _run()->void:
 				if spawn.elite: elites+=1
 				if spawn.kind=="guardian": bosses+=1
 			check(bosses==1 and elites>=1+int(map.risk.elites),"elite budget and one guardian")
-			check(DUNGEONS.line_open(map.tiles,map.start,map.start) and not DUNGEONS.line_open(map.tiles,map.start,Vector3(30,0,30)),"wall LOS blocks outside layout")
+			check(DUNGEONS.line_open(map.tiles,map.start,map.start) and not DUNGEONS.line_open(map.tiles,map.start,Vector3(60,0,60)),"wall LOS blocks outside layout")
 	check(distinct.size()>8,"varied room graph")
 	check(polygon_count>70 and orthogonal_count>40 and styles.size()==3 and themes.size()==7 and castle_count>0,"organic and architectural map families vary")
 	# Holding the expedition identity constant must hold the entire map
@@ -390,12 +416,12 @@ func _run()->void:
 	for i in 1000:
 		var flags:=DUNGEONS.league_flags(71911+i*337,i%16+1,i)
 		for key in appearances: appearances[key]+=int(flags[key])
-	check(abs(appearances.oath-350)<60 and abs(appearances.hunt-450)<60 and abs(appearances.gravefault-350)<60 and abs(appearances.loom-400)<60 and appearances.kiln==1000,"league cadence statistical sanity")
+	check(abs(appearances.oath-350)<60 and abs(appearances.hunt-450)<60 and abs(appearances.gravefault-350)<60 and abs(appearances.loom-400)<60 and abs(appearances.kiln-500)<70,"league cadence statistical sanity")
 	var spell_stats:=STATS.DEFAULTS.duplicate()
 	spell_stats.projectile_speed_inc=0.5;spell_stats.duration_inc=0.5;spell_stats.projectile_count=2;spell_stats.spell_crit_chance=0.12
 	var mote:=COMBAT.profile("stormglass",spell_stats,BOOK.descriptors(["fan","momentum","enduring"]))
-	check(mote.roaming and mote.projectiles==7 and near(mote.velocity,9.36) and near(mote.duration,4.095) and near(mote.source.crit_chance,spell_stats.crit_chance+0.12),"roaming spell scales quantity, speed, lifetime and scoped crit")
-	check(near(COMBAT.SKILLS.stormglass.velocity,4.8) and near(COMBAT.SKILLS.stormglass.cooldown,1.05) and near(COMBAT.SKILLS.stormglass.multiplier,0.54),"stormglass baseline balanced")
+	check(mote.roaming and mote.projectiles==7 and near(mote.velocity,5.5575) and near(mote.duration,4.095) and near(mote.source.crit_chance,spell_stats.crit_chance+0.12),"roaming spell scales quantity, speed, lifetime and scoped crit")
+	check(near(COMBAT.SKILLS.stormglass.velocity,2.85) and near(COMBAT.SKILLS.stormglass.cooldown,1.05) and near(COMBAT.SKILLS.stormglass.multiplier,0.54),"stormglass baseline balanced")
 	check(DUNGEONS.route_def(0).loot<DUNGEONS.route_def(1).loot and DUNGEONS.route_def(1).loot<DUNGEONS.route_def(2).loot,"route reward scales with risk")
 
 	# Skill catalog, progression, links, cast plans and graph.
@@ -1038,6 +1064,25 @@ func _run()->void:
 	check(scene.state.inventory[item_idx].affixes.is_empty() and scene.state.kiln_marks[0][1]==10,"stale kiln selection rejected")
 	scene._craft_kiln(item_idx,-1,0,craft_item.id)
 	check(scene.state.inventory[item_idx].affixes.size()==1 and scene.state.kiln_marks[0][1]==7,"live hideout recast executes transaction")
+
+	if is_instance_valid(scene):
+		scene.in_hideout=false
+		scene.in_arena=false
+		scene.state.expedition+=1
+		scene._build_zone()
+		var shrine:Vector3=scene.world.layout.procession_pos
+		for e in scene.enemies.duplicate():
+			if scene._distance(e.position,shrine)<7.0:
+				scene.enemies.erase(e);e.queue_free()
+		scene.hero.position=shrine
+		scene._update_sable(1.2)
+		check(scene.sable_active and scene.sable_stage==1 and scene.sable_remaining==1,"live automatic procession wake")
+		for stage in 3:
+			var trials:Array=scene.enemies.filter(func(e):return e.encounter=="sable_trial")
+			if not trials.is_empty():
+				scene._kill(trials[0])
+			if stage<2: scene._update_sable(1.2)
+		check(scene.sable_done and scene.state.sable_claimed==scene.state.expedition,"live three sequential champions auto-award seal")
 
 	scene.queue_free()
 	await process_frame

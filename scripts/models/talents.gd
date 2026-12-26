@@ -1,6 +1,6 @@
 extends RefCounted
 # Stable IDs; coherent lanes, forward-only prerequisite paths.
-const GROUPS := {"iron": ["Guard", "Vitality", "Strike"], "veil": ["Focus", "Spellcraft", "Ward"], "trail": ["Agility", "Precision", "Projectiles"], "elements": ["Fire", "Frost", "Storm"], "weave": ["Velocity", "Persistence", "Voltage"]}
+const GROUPS := {"iron": ["Guard", "Vitality", "Strike"], "veil": ["Focus", "Spellcraft", "Ward"], "trail": ["Agility", "Precision", "Projectiles"], "elements": ["Fire", "Frost", "Storm"], "weave": ["Velocity", "Persistence", "Voltage"], "occult": ["Void", "Affliction", "Area"]}
 const NODES := [
 	{"id":"origin","name":"Resolve","desc":"+10 health","requires":[],"stats":{"max_health":10},"col":5,"row":0,"group":"core","any":[],"major":false,"lane":"Resolve"},
 	{"id":"plate","name":"Forged Plate","desc":"+9 armor","requires":["origin"],"stats":{"armor":9},"col":0,"row":1,"group":"iron","any":[],"major":false,"lane":"Guard"},
@@ -85,6 +85,44 @@ const NODES := [
 	{"id":"surge","name":"Surge","desc":"+18% projectile damage, +10% cast speed","requires":["charged"],"stats":{"projectile_inc":0.18,"cast_speed":0.1},"col":14,"row":3,"group":"weave","any":[],"major":false,"lane":"Voltage"},
 	{"id":"overcurrent","name":"Overcurrent","desc":"+20% storm damage, +1 chain","requires":["surge"],"stats":{"storm_inc":0.2,"chain_count":1},"col":14,"row":4,"group":"weave","any":[],"major":false,"lane":"Voltage"},
 	{"id":"thunderheart","name":"Thunderheart","desc":"+25% critical multiplier, +8% penetration","requires":["overcurrent"],"stats":{"crit_multiplier":0.25,"penetration":0.08},"col":14,"row":5,"group":"weave","any":[],"major":true,"lane":"Voltage"},
+	{"id":"nullcraft","name":"Null Lore","desc":"+12% void damage","requires":["origin"],"stats":{"void_inc":0.12},"col":15,"row":1,"group":"occult","any":[],"major":false,"lane":"Void"},
+	{"id":"deepnull","name":"Deep Null","desc":"+15% void damage, +4 spell power","requires":["nullcraft"],"stats":{"void_inc":0.15,"spell_power":4},"col":15,"row":2,"group":"occult","any":[],"major":false,"lane":"Void"},
+	{"id":"veilrend","name":"Veil Rend","desc":"+5% penetration","requires":["deepnull"],"stats":{"penetration":0.05},"col":15,"row":3,"group":"occult","any":[],"major":false,"lane":"Void"},
+	{"id":"nightwell","name":"Night Well","desc":"+15 ward, +15% void damage","requires":[],"stats":{"ward":15,"void_inc":0.15},"col":15,"row":4,"group":"occult","any":["veilrend","sickness"],"major":false,"lane":"Void"},
+	{"id":"eclipseking","name":"Eclipse Sovereign","desc":"+22% void damage, +6% spell crit","requires":["nightwell"],"stats":{"void_inc":0.22,"spell_crit_chance":0.06},"col":15,"row":5,"group":"occult","any":[],"major":false,"lane":"Void"},
+	{"id":"duskheart","name":"Dusk Heart","desc":"+18% void and frost, -6% health","requires":["eclipseking"],"stats":{"void_inc":0.18,"frost_inc":0.18,"health_inc":-0.06},"col":15,"row":6,"group":"occult","any":[],"major":false,"lane":"Void"},
+	{"id":"duskcrown","name":"Dusk Crown","desc":"+9% penetration, +18% ward","requires":["duskheart"],"stats":{"penetration":0.09,"ward_inc":0.18},"col":15,"row":7,"group":"occult","any":[],"major":true,"lane":"Void"},
+	{"id":"venomlore","name":"Cruel Symptoms","desc":"+12% ailment chance","requires":["origin"],"stats":{"ailment_chance":0.12},"col":16,"row":1,"group":"occult","any":[],"major":false,"lane":"Affliction"},
+	{"id":"festergraft","name":"Fester","desc":"+18% ailment damage","requires":["venomlore"],"stats":{"ailment_inc":0.18},"col":16,"row":2,"group":"occult","any":[],"major":false,"lane":"Affliction"},
+	{"id":"sickness","name":"Sickness","desc":"+15% ailment damage, +7% chance","requires":["festergraft"],"stats":{"ailment_inc":0.15,"ailment_chance":0.07},"col":16,"row":3,"group":"occult","any":[],"major":false,"lane":"Affliction"},
+	{"id":"slowrot","name":"Slow Rot","desc":"+22% ailment damage","requires":["sickness"],"stats":{"ailment_inc":0.22},"col":16,"row":4,"group":"occult","any":[],"major":false,"lane":"Affliction"},
+	{"id":"plaguebearer","name":"Plague Bearer","desc":"+12% ailment chance, +8% increased damage","requires":[],"stats":{"ailment_chance":0.12,"damage_inc":0.08},"col":16,"row":5,"group":"occult","any":["slowrot","widefield"],"major":false,"lane":"Affliction"},
+	{"id":"remnant","name":"Remnant","desc":"+24% ailment damage, +1 life/sec","requires":["plaguebearer"],"stats":{"ailment_inc":0.24,"life_regen":1},"col":16,"row":6,"group":"occult","any":[],"major":false,"lane":"Affliction"},
+	{"id":"mortality","name":"Mortality","desc":"+35% ailment damage, -8% cast speed","requires":["remnant"],"stats":{"ailment_inc":0.35,"cast_speed":-0.08},"col":16,"row":7,"group":"occult","any":[],"major":true,"lane":"Affliction"},
+	{"id":"wideward","name":"Wide Circle","desc":"+14% area","requires":["origin"],"stats":{"area_inc":0.14},"col":17,"row":1,"group":"occult","any":[],"major":false,"lane":"Area"},
+	{"id":"radiantreach","name":"Radiant Reach","desc":"+15% area, +4 spell power","requires":["wideward"],"stats":{"area_inc":0.15,"spell_power":4},"col":17,"row":2,"group":"occult","any":[],"major":false,"lane":"Area"},
+	{"id":"horizon","name":"Horizon","desc":"+18% area","requires":["radiantreach"],"stats":{"area_inc":0.18},"col":17,"row":3,"group":"occult","any":[],"major":false,"lane":"Area"},
+	{"id":"widefield","name":"Wide Field","desc":"+15% area, +14% duration","requires":["horizon"],"stats":{"area_inc":0.15,"duration_inc":0.14},"col":17,"row":4,"group":"occult","any":[],"major":false,"lane":"Area"},
+	{"id":"sweeping","name":"Sweeping Rite","desc":"+15% area, +8% spell damage","requires":["widefield"],"stats":{"area_inc":0.15,"spell_inc":0.08},"col":17,"row":5,"group":"occult","any":[],"major":false,"lane":"Area"},
+	{"id":"consecrate","name":"Consecrate","desc":"+25% duration, +12% area","requires":["sweeping"],"stats":{"duration_inc":0.25,"area_inc":0.12},"col":17,"row":6,"group":"occult","any":[],"major":false,"lane":"Area"},
+	{"id":"vastness","name":"Vastness","desc":"+25% area, +15% cost reduction","requires":["consecrate"],"stats":{"area_inc":0.25,"cost_reduction":0.15},"col":17,"row":7,"group":"occult","any":[],"major":true,"lane":"Area"},
+	{"id":"reinforced","name":"Reinforced","desc":"+18 armor, +6% health","requires":["ironvow"],"stats":{"armor":18,"health_inc":0.06},"col":0,"row":8,"group":"iron","any":[],"major":true,"lane":"Guard"},
+	{"id":"redvigil","name":"Red Vigil","desc":"+3 life/sec, +10% health","requires":[],"stats":{"life_regen":3,"health_inc":0.1},"col":1,"row":7,"group":"iron","any":["crossblood","bastion"],"major":true,"lane":"Vitality"},
+	{"id":"ironedge","name":"Iron Edge","desc":"+8% crit, +16% physical damage","requires":["razorwind"],"stats":{"crit_chance":0.08,"physical_inc":0.16},"col":2,"row":7,"group":"iron","any":[],"major":true,"lane":"Strike"},
+	{"id":"mindwell","name":"Mind Well","desc":"+25 focus, +2 focus/sec","requires":["wellmaster"],"stats":{"max_focus":25,"focus_regen":2},"col":3,"row":8,"group":"veil","any":[],"major":true,"lane":"Focus"},
+	{"id":"sigilrite","name":"Sigil Rite","desc":"+15% spell damage, +8% spell crit","requires":["sacrifice"],"stats":{"spell_inc":0.15,"spell_crit_chance":0.08},"col":4,"row":8,"group":"veil","any":[],"major":true,"lane":"Spellcraft"},
+	{"id":"wardseal","name":"Ward Seal","desc":"+15% ward, +12% void resist","requires":["crossward"],"stats":{"ward_inc":0.15,"void_res":0.12},"col":5,"row":6,"group":"veil","any":[],"major":true,"lane":"Ward"},
+	{"id":"wardthread","name":"Ward Thread","desc":"+12% recovery, +20 ward","requires":[],"stats":{"recovery_inc":0.12,"ward":20},"col":5,"row":7,"group":"veil","any":["wardseal","spellweaver"],"major":true,"lane":"Ward"},
+	{"id":"footwind","name":"Footwind","desc":"+0.6 move speed, +10 evasion","requires":["fleetshadow"],"stats":{"move_speed":0.6,"evasion":10},"col":6,"row":6,"group":"trail","any":[],"major":true,"lane":"Agility"},
+	{"id":"aimsharp","name":"Aim Sharp","desc":"+10% spell crit, +12% crit multiplier","requires":["sunder"],"stats":{"spell_crit_chance":0.1,"crit_multiplier":0.12},"col":7,"row":6,"group":"trail","any":[],"major":true,"lane":"Precision"},
+	{"id":"firesong","name":"Fire Song","desc":"+8% penetration, +12% fire damage","requires":["scorch"],"stats":{"penetration":0.08,"fire_inc":0.12},"col":9,"row":6,"group":"elements","any":[],"major":true,"lane":"Fire"},
+	{"id":"permafrost","name":"Permafrost","desc":"+15% frost damage, +14% ailment damage","requires":["iceheart"],"stats":{"frost_inc":0.15,"ailment_inc":0.14},"col":10,"row":6,"group":"elements","any":[],"major":true,"lane":"Frost"},
+	{"id":"skyforge","name":"Sky Forge","desc":"+18% storm damage, +6% cast speed","requires":["lightningrod"],"stats":{"storm_inc":0.18,"cast_speed":0.06},"col":11,"row":6,"group":"elements","any":[],"major":true,"lane":"Storm"},
+	{"id":"windchannel","name":"Wind Channel","desc":"+22% projectile speed, +12% projectile damage","requires":["gale"],"stats":{"projectile_speed_inc":0.22,"projectile_inc":0.12},"col":12,"row":5,"group":"weave","any":[],"major":true,"lane":"Velocity"},
+	{"id":"windcross","name":"Windcross","desc":"+15% projectile damage, +8% cast speed","requires":[],"stats":{"projectile_inc":0.15,"cast_speed":0.08},"col":12,"row":6,"group":"weave","any":["windchannel","everlight"],"major":true,"lane":"Velocity"},
+	{"id":"lastingrite","name":"Lasting Rite","desc":"+24% duration, +15% area","requires":["everlight"],"stats":{"duration_inc":0.24,"area_inc":0.15},"col":13,"row":5,"group":"weave","any":[],"major":true,"lane":"Persistence"},
+	{"id":"gather","name":"Gathering","desc":"+1 projectile, +10% duration","requires":["lastingrite"],"stats":{"projectile_count":1,"duration_inc":0.1},"col":13,"row":6,"group":"weave","any":[],"major":true,"lane":"Persistence"},
+	{"id":"stormcrest","name":"Storm Crest","desc":"+18% crit multiplier, +15% storm damage","requires":["thunderheart"],"stats":{"crit_multiplier":0.18,"storm_inc":0.15},"col":14,"row":6,"group":"weave","any":[],"major":true,"lane":"Voltage"},
 ]
 static func find(id:String)->Dictionary:
 	for node in NODES:

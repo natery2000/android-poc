@@ -2,8 +2,9 @@ extends RefCounted
 # All spell art is original geometry, one unlit mesh per effect. No dynamic
 # lights, physics, particles, real-time shadows, or simulation RNG changes.
 static var projectile_cache:Dictionary={}
+const CLOUD=preload("res://art/shaders/spell_cloud.gdshader")
 const LIGHT=preload("res://art/shaders/spell_light.gdshader")
-const COLORS:={"arc":Color("#e4cba3"),"maul":Color("#d1a779"),"rime":Color("#75cbff"),"cinder":Color("#ff752b"),"fault":Color("#f3b264"),"censer":Color("#ed8962"),"storm":Color("#eddfa3"),"lance":Color("#ff7929"),"barbs":Color("#a9cb90"),"gloam":Color("#bb78ed"),"stormglass":Color("#75c6f5"),"kilnspite":Color("#ff9b43"),"dash":Color("#918ede"),"tonic":Color("#8ae0ae")}
+const COLORS:={"arc":Color("#e4cba3"),"maul":Color("#d1a779"),"rime":Color("#75cbff"),"cinder":Color("#ff752b"),"fault":Color("#f3b264"),"censer":Color("#ed8962"),"storm":Color("#eddfa3"),"lance":Color("#ff7929"),"barbs":Color("#a9cb90"),"gloam":Color("#bb78ed"),"stormglass":Color("#75c6f5"),"blackhail":Color("#a5cfea"),"sunshard":Color("#ffbc6d"),"kilnspite":Color("#ff9b43"),"dash":Color("#918ede"),"tonic":Color("#8ae0ae")}
 static func builder()->SurfaceTool:
 	var s:=SurfaceTool.new()
 	s.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -51,12 +52,36 @@ static func mesh(parent:Node3D,s:SurfaceTool,pos:Vector3,flicker:=0.0)->MeshInst
 	parent.add_child(fx)
 	return fx
 
+# Soft turbulent sprite sheets in a single mesh. No additional scene nodes per particle.
+static func cloud(parent:Node3D,r:float,c:Color,amount:int,vertical:=1.0,arc_start:=0.0,arc_span:=TAU)->MeshInstance3D:
+	var surface:=builder()
+	for i in amount:
+		var t:=float(i)/maxi(1,amount-1)
+		var angle:=arc_start+arc_span*t
+		var dist:=r*(0.28+0.65*fmod(i*0.618,1.0))
+		var center:=radial(angle,dist,0.23+vertical*fmod(i*0.77,1.0))
+		var size:=r*(0.16+0.12*fmod(i*0.371,1.0))
+		var right:=Vector3(size,0,0)
+		var top:=Vector3(0,size*0.83,-size*0.82)
+		var verts:Array[Vector3]=[center-right-top,center+right-top,center+right+top,center-right+top]
+		var uv:Array[Vector2]=[Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,1)]
+		for j in [0,1,2,0,2,3]:
+			surface.set_uv(uv[j]);surface.set_color(alpha(c,0.40+0.24*fmod(i*0.22,1.0)));surface.add_vertex(verts[j])
+	var node:=MeshInstance3D.new();node.mesh=surface.commit()
+	var mat:=ShaderMaterial.new();mat.shader=CLOUD;node.material_override=mat
+	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;parent.add_child(node)
+	return node
+
 static func expire(fx:MeshInstance3D,seconds:float,from_scale:=Vector3.ONE,to_scale:=Vector3.ONE)->void:
 	fx.scale=from_scale
 	var tween:=fx.create_tween().set_parallel(true)
 	tween.tween_property(fx,"scale",to_scale,seconds).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	var material:=fx.material_override as ShaderMaterial
 	tween.tween_method(func(value:float): material.set_shader_parameter("fade",value),1.0,0.0,seconds).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	for child in fx.get_children():
+		if child is MeshInstance3D and child.material_override is ShaderMaterial:
+			var sub:=child.material_override as ShaderMaterial
+			tween.tween_method(func(value:float): sub.set_shader_parameter("fade",value),1.0,0.0,seconds)
 	tween.chain().tween_callback(fx.queue_free)
 
 static func pulse(parent:Node3D,pos:Vector3,r:float,color:Color)->MeshInstance3D:
@@ -92,7 +117,7 @@ static func area(parent:Node3D,pos:Vector3,id:String,r:float,direction:Vector3)-
 				ribbon(s,p,q,0.12*(1.0-j*0.25),alpha(c,0.8))
 				p=q
 			spark(s,radial(a,r*0.68,0.12),radial(a,0.7,0.9),0.7,0.14,pale)
-	elif id=="rime":
+	elif id in ["rime","blackhail"]:
 		band(s,r*0.86,r*0.14,alpha(c,0.42))
 		for i in 18:
 			var a:=TAU*i/18
@@ -101,7 +126,11 @@ static func area(parent:Node3D,pos:Vector3,id:String,r:float,direction:Vector3)-
 			var side:=radial(a+PI/2,0.13)
 			tri(s,base-side,base+side,tip,alpha(c,0.26),alpha(c,0.64),alpha(pale,0.94))
 			tri(s,base,base+Vector3.UP*0.18,tip,alpha(pale,0.9),alpha(c,0.75),alpha(pale,0.65))
-			ribbon(s,radial(a,r*0.08),radial(a,r*0.96),0.095,alpha(c,0.63))
+			var rear:=base+Vector3(0,0,0.18)
+			tri(s,base-side,rear,tip,alpha(c,0.78),alpha(c,0.5),alpha(pale,0.9))
+			if id=="blackhail":
+				var falling:=radial(a,r*(0.22+0.72*fmod(i*0.38,1.0)),1.9+fmod(i*0.67,1.0)*1.5)
+				spark(s,falling,Vector3(0.24,-0.96,0.0),1.6,0.075,pale)
 	elif id=="cinder" or id=="censer":
 		band(s,r*0.86,r*0.17,alpha(c,0.64))
 		band(s,r*0.69,r*0.045,alpha(pale,0.55))
@@ -114,7 +143,15 @@ static func area(parent:Node3D,pos:Vector3,id:String,r:float,direction:Vector3)-
 			spark(s,radial(a,r*0.66,0.17),radial(a+0.5,0.8,1.0),r*0.38,0.065,pale)
 	else: return pulse(parent,pos,r,c)
 	var fx:=mesh(parent,s,Vector3(pos.x,0.12,pos.z),0.4 if id in ["cinder","censer"] else 0.0)
-	expire(fx,0.42 if id=="arc" else 0.50,Vector3(0.62,0.75,0.62),Vector3.ONE)
+	if id=="arc":
+		cloud(fx,r,c,11,0.35,angle-1.55,3.10)
+	elif id in ["rime","blackhail"]:
+		cloud(fx,r,c,24,0.7 if id=="rime" else 1.75)
+	elif id in ["cinder","censer"]:
+		cloud(fx,r,c,24,1.0)
+	else:
+		cloud(fx,r,c.darkened(0.18),15,0.65)
+	expire(fx,0.48 if id=="arc" else 0.66,Vector3(0.62,0.75,0.62),Vector3.ONE)
 	return fx
 
 static func projectile(parent:Node3D,id:String)->MeshInstance3D:
@@ -152,15 +189,20 @@ static func projectile(parent:Node3D,id:String)->MeshInstance3D:
 			ribbon(s,Vector3(0,0,0.02),Vector3(j*width*0.8,0.08,0.7),width*0.6,alpha(c,0.6))
 		if id=="kilnspite":
 			tri(s,Vector3(-0.09,0,0.16),Vector3(0.09,0,0.16),Vector3(0,0,-0.30),alpha(c,0.95),alpha(pale,0.9),pale)
+	for j in 5:
+		var z:=float(j)*0.18
+		var radius:=lerpf(0.17,0.025,float(j)/5.0)
+		band(s,radius,radius*0.7,alpha(c,0.70-float(j)*0.085),0,TAU,12,z*0.10)
+		spark(s,Vector3(sin(j*2.4)*radius,0.04+j*0.02,z),Vector3(0,0,1),0.45+z*0.35,radius*0.7,c)
 	var fx:=mesh(parent,s,Vector3.ZERO,0.75 if id in ["stormglass","lance","kilnspite"] else 0.0)
 	projectile_cache[id]={"mesh":fx.mesh,"material":fx.material_override}
 	return fx
 
-static func beam(parent:Node3D,a:Vector3,b:Vector3)->MeshInstance3D:
+static func beam(parent:Node3D,a:Vector3,b:Vector3,id:="storm")->MeshInstance3D:
 	var s:=builder()
 	var d:=b-a
 	var side:=Vector3(-d.z,0,d.x).normalized()
-	var c:=Color("#e6b957")
+	var c:=Color("#f5a34e") if id=="sunshard" else Color("#8fa8fc")
 	var pale:=Color("#fff7d0")
 	var start:=Vector3(0,1.0,0)
 	var count:=clampi(ceili(d.length()*3),4,24)
@@ -168,12 +210,17 @@ static func beam(parent:Node3D,a:Vector3,b:Vector3)->MeshInstance3D:
 	for i in range(1,count+1):
 		var t:=float(i)/count
 		var at:=start+d*t+side*sin(i*7.39)*0.32*sin(t*PI)+Vector3.UP*sin(i*3.4)*0.29*sin(t*PI)
-		ribbon(s,prev,at,0.24,alpha(c,0.62))
+		ribbon(s,prev,at,0.42,alpha(c,0.56))
+		ribbon(s,prev,at,0.15,alpha(c,0.9))
 		ribbon(s,prev,at,0.060,alpha(pale,0.98))
-		if i%4==2: ribbon(s,at,at+side*0.43+d.normalized()*0.30,0.055,alpha(c,0.72))
+		if i%3==1:
+			var branch:=at+side*sin(i*8.2)*0.85+d.normalized()*0.38
+			ribbon(s,at,branch,0.11,alpha(c,0.77))
+			ribbon(s,branch,branch+side*cos(i*3.4)*0.37+d.normalized()*0.58,0.06,alpha(c,0.58))
 		prev=at
 	var fx:=mesh(parent,s,a,0.8)
-	expire(fx,0.24)
+	cloud(fx,0.65,c,8,0.8)
+	expire(fx,0.36)
 	return fx
 
 static func fissure(parent:Node3D,a:Vector3,b:Vector3,width:float)->MeshInstance3D:
@@ -196,9 +243,9 @@ static func fissure(parent:Node3D,a:Vector3,b:Vector3,width:float)->MeshInstance
 	expire(fx,0.47)
 	return fx
 
-static func field(parent:Node3D,r:float)->MeshInstance3D:
+static func field(parent:Node3D,r:float,id:="censer")->MeshInstance3D:
 	var s:=builder()
-	var c:=Color("#e49a65")
+	var c:Color=COLORS.get(id,Color("#e49a65"))
 	band(s,r*0.97,0.12,alpha(c,0.85))
 	band(s,r*0.74,0.07,alpha(c,0.60))
 	for i in 8:
@@ -206,7 +253,9 @@ static func field(parent:Node3D,r:float)->MeshInstance3D:
 		ribbon(s,radial(a,r*0.78),radial(a+0.22,r*0.94),0.07,alpha(c,0.83))
 		ribbon(s,radial(a,r*0.78),radial(a-0.22,r*0.94),0.07,alpha(c,0.83))
 		ribbon(s,radial(a,r*0.38),radial(a+0.7,r*0.74),0.06,alpha(c,0.48))
-	return mesh(parent,s,Vector3(0,0.02,0),0.30)
+	var fx:=mesh(parent,s,Vector3(0,0.02,0),0.30)
+	cloud(fx,r,c,14,0.45)
+	return fx
 
 static func impact(parent:Node3D,pos:Vector3,id:String)->MeshInstance3D:
 	var s:=builder()
@@ -215,5 +264,6 @@ static func impact(parent:Node3D,pos:Vector3,id:String)->MeshInstance3D:
 		var a:=TAU*i/7.0
 		spark(s,radial(a,0.07,0.2),radial(a,0.65,0.45),0.80,0.06,c.lightened(0.4))
 	var fx:=mesh(parent,s,pos+Vector3(0,0.62,0))
-	expire(fx,0.20,Vector3(0.4,0.4,0.4),Vector3.ONE)
+	cloud(fx,0.72,c,8,0.38)
+	expire(fx,0.28,Vector3(0.4,0.4,0.4),Vector3.ONE)
 	return fx

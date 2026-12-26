@@ -3,18 +3,20 @@ const TYPES := ["physical","fire","frost","storm","void"]
 # Skill packets define source scaling, damage mix and tags rather than UI logic.
 const SKILLS := {
 	"arc":{"name":"Reaver Arc","cost":0.0,"cooldown":0.53,"multiplier":1.18,"range":3.45,"tags":["attack","melee","area"],"mix":{"physical":1.0},"power":1.0,"spell":0.0,"ailment":0.22},
-	"lance":{"name":"Ember Lance","cost":9.0,"cooldown":0.87,"multiplier":1.65,"range":21.0,"tags":["spell","projectile"],"mix":{"fire":1.0},"power":0.75,"spell":1.6,"ailment":0.55},
+	"lance":{"name":"Ember Lance","cost":9.0,"cooldown":0.87,"multiplier":1.48,"range":21.0,"tags":["spell","projectile"],"mix":{"fire":1.0},"power":0.75,"spell":1.6,"ailment":0.55},
 	"dash":{"name":"Veil Step","cost":7.0,"cooldown":2.15,"multiplier":0.70,"range":4.3,"tags":["attack","movement","area"],"mix":{"physical":0.4,"void":0.6},"power":1.0,"spell":0.0,"ailment":0.12},
 	"rime":{"name":"Rime Wake","cost":12.0,"cooldown":1.55,"multiplier":1.15,"range":4.7,"tags":["spell","area"],"mix":{"frost":1.0},"power":0.6,"spell":1.9,"ailment":1.0},
 	"storm":{"name":"Static Brand","cost":15.0,"cooldown":1.85,"multiplier":0.95,"range":6.8,"tags":["spell","chain"],"mix":{"storm":1.0},"power":0.45,"spell":1.5,"ailment":0.50,"flat_effectiveness":0.70},
 	"barbs":{"name":"Briar Volley","cost":8.0,"cooldown":0.78,"multiplier":1.12,"range":18.0,"tags":["attack","projectile"],"mix":{"physical":0.75,"frost":0.25},"power":1.0,"spell":0.0,"ailment":0.25},
-	"gloam":{"name":"Gloam Orb","cost":11.0,"cooldown":0.95,"multiplier":1.7,"range":20.0,"tags":["spell","projectile"],"mix":{"void":1.0},"power":0.55,"spell":2.2,"ailment":0.18},
+	"gloam":{"name":"Gloam Orb","cost":11.0,"cooldown":0.95,"multiplier":1.58,"range":20.0,"tags":["spell","projectile"],"mix":{"void":1.0},"power":0.55,"spell":2.2,"ailment":0.18},
 	"maul":{"name":"Grave Hammer","cost":10.0,"cooldown":1.25,"multiplier":1.85,"range":4.0,"tags":["attack","melee","area"],"mix":{"physical":1.0},"power":1.0,"spell":0.0,"ailment":0.45},
 	"cinder":{"name":"Pyre Circle","cost":13.0,"cooldown":1.3,"multiplier":1.35,"range":4.3,"tags":["spell","area"],"mix":{"fire":1.0},"power":0.65,"spell":2.0,"ailment":0.70},
 	"fault":{"name":"Faultline","cost":10.0,"cooldown":1.05,"multiplier":1.35,"range":9.0,"tags":["attack","area","wave"],"mix":{"physical":1.0},"power":1.0,"spell":0.0,"ailment":0.25},
 	"censer":{"name":"Censer’s Vigil","cost":17.0,"cooldown":2.30,"multiplier":0.68,"range":8.5,"tags":["spell","area","field"],"mix":{"fire":0.7,"void":0.3},"power":0.55,"spell":1.8,"ailment":0.30,"flat_effectiveness":0.65},
-	"stormglass":{"name":"Stormglass","cost":9.0,"cooldown":1.05,"multiplier":0.54,"range":16.0,"tags":["spell","projectile","roaming","duration"],"mix":{"storm":1.0},"power":0.35,"spell":1.65,"ailment":0.25,"flat_effectiveness":0.65,"count":3,"velocity":4.8,"duration":2.1},
+	"stormglass":{"name":"Stormglass","cost":9.0,"cooldown":1.05,"multiplier":0.54,"range":16.0,"tags":["spell","projectile","roaming","duration"],"mix":{"storm":1.0},"power":0.35,"spell":1.65,"ailment":0.25,"flat_effectiveness":0.65,"count":3,"velocity":2.85,"duration":2.1},
 	"kilnspite":{"name":"Kilnspite","cost":11.0,"cooldown":1.12,"multiplier":0.94,"range":19.0,"tags":["spell","projectile"],"mix":{"fire":0.72,"physical":0.28},"power":0.40,"spell":1.85,"ailment":0.68,"flat_effectiveness":0.78,"count":3,"velocity":13.0},
+	"blackhail":{"name":"Blackhail","cost":14.0,"cooldown":2.05,"multiplier":0.64,"range":10.2,"tags":["spell","area","field","duration"],"mix":{"frost":0.68,"void":0.32},"power":0.35,"spell":1.9,"ailment":0.65,"flat_effectiveness":0.66,"pulses":3,"duration":1.8,"field_radius":3.8},
+	"sunshard":{"name":"Sunshard","cost":13.0,"cooldown":1.35,"multiplier":1.28,"range":11.5,"tags":["spell","chain"],"mix":{"fire":0.58,"storm":0.42},"power":0.35,"spell":1.85,"ailment":0.45,"flat_effectiveness":0.79,"chain":1,"hop_factor":0.54},
 	"tonic":{"name":"Restorative","cost":0.0,"cooldown":3.0,"multiplier":0.0,"range":0.0,"tags":["utility"],"mix":{},"power":0.0,"spell":0.0,"ailment":0.0},
 }
 static func cooldown(id:String,stats:Dictionary)->float:
@@ -94,13 +96,13 @@ static func profile(id:String,stats:Dictionary,modifiers:Array=[],rank:=1)->Dict
 	var effective_rank:=clampi(rank+roundi(float(stats.get("skill_rank_bonus",0))),1,15)
 	var projectiles:=int(skill.get("count",1))+roundi(float(stats.get("projectile_count",0))) if "projectile" in tags else 0
 	var pierce:=roundi(float(stats.get("pierce_count",0)))+int(id=="kilnspite") if "projectile" in tags else 0
-	var chain:=1+roundi(float(stats.get("chain_count",0))) if "chain" in tags else (roundi(float(stats.get("chain_count",0))) if "projectile" in tags else 0)
+	var chain:=int(skill.get("chain",1))+roundi(float(stats.get("chain_count",0))) if "chain" in tags else (roundi(float(stats.get("chain_count",0))) if "projectile" in tags else 0)
 	var area:float=float(stats.get("area_inc",0)) if "area" in tags else 0.0
 	var cost_factor:=1.0-clampf(float(stats.get("cost_reduction",0)),0,0.65)
 	var recovery:=1.0
-	var pulses:=3
+	var pulses:=int(skill.get("pulses",3))
 	var wave_width:=1.05
-	var hop_factor:=0.65 if id=="storm" else 0.88
+	var hop_factor:=float(skill.get("hop_factor",0.65 if id=="storm" else 0.88))
 	var first_factor:=1.0
 	var ailment:float=float(skill.ailment)+float(stats.get("ailment_chance",0))
 	for mod in modifiers:
@@ -123,7 +125,7 @@ static func profile(id:String,stats:Dictionary,modifiers:Array=[],rank:=1)->Dict
 		ailment+=float(mod.get("ailment",0.0))
 		source.crit_chance=clampf(float(source.get("crit_chance",0))+float(mod.get("crit",0.0)),0,0.95)
 	var scale:=sqrt(maxf(0.35,1.0+area))
-	return {"velocity":float(skill.get("velocity",17.0))*clampf(1+speed_inc,0.5,3.5),"duration":float(skill.get("duration",0))*clampf(1+duration_inc,0.5,3.0),"roaming":"roaming" in tags,"wave_width":wave_width*scale,"field_radius":3.0*scale,"pulses":clampi(pulses,1,5),"pulse_interval":0.65,"id":id,"source":source,"packet":packet(id,stats,modifiers,effective_rank),"cost":maxf(0,float(skill.cost)*cost_factor),"cooldown":maxf(0.1,cooldown(id,stats)*recovery),"range":float(skill.range)*(1.0 if "field" in tags or "wave" in tags else scale),"projectiles":clampi(projectiles,0,12 if "roaming" in tags else 7),"pierce":clampi(pierce,0,5),"chain":clampi(chain,0,6),"hop_factor":clampf(hop_factor,0.30,0.85),"first_factor":first_factor,"hop_range":3.8 if id=="storm" else 5.5,"ailment":clampf(ailment,0,1),"rank":effective_rank}
+	return {"velocity":float(skill.get("velocity",17.0))*clampf(1+speed_inc,0.5,2.8 if id=="stormglass" else 3.5),"duration":float(skill.get("duration",0))*clampf(1+duration_inc,0.5,3.0),"roaming":"roaming" in tags,"wave_width":wave_width*scale,"field_radius":float(skill.get("field_radius",3.0))*scale,"pulses":clampi(pulses+floori(maxf(0,duration_inc)*2.0) if id=="blackhail" else pulses,1,5),"pulse_interval":0.65,"id":id,"source":source,"packet":packet(id,stats,modifiers,effective_rank),"cost":maxf(0,float(skill.cost)*cost_factor),"cooldown":maxf(0.1,cooldown(id,stats)*recovery),"range":float(skill.range)*(1.0 if "field" in tags or "wave" in tags else scale),"projectiles":clampi(projectiles,0,12 if "roaming" in tags else 7),"pierce":clampi(pierce,0,5),"chain":clampi(chain,0,6),"hop_factor":clampf(hop_factor,0.30,0.85),"first_factor":first_factor,"hop_range":3.8 if id=="storm" else 5.5,"ailment":clampf(ailment,0,1),"rank":effective_rank}
 
 static func sum_damage(components:Dictionary)->float:
 	var amount:=0.0

@@ -106,6 +106,11 @@ func configure(type: String,depth: int,risk:Dictionary={},is_elite:bool=false,st
 				label_name="The Hart of Winter"; max_hp*=3.9*PINNACLE_LIFE_MULTIPLIER; attack_damage*=1.05; speed=2.4; tint=Color("#718d94"); attack_type="frost"; defenses.frost_res=0.38; defenses.fire_res=-0.08; defenses.block=0.04
 			"threadless":
 				label_name="The Threadless"; max_hp*=4.6*PINNACLE_LIFE_MULTIPLIER; attack_damage*=1.1; tint=Color("#796394"); attack_type="void"; defenses.void_res=0.32; defenses.block=0.05
+			"sable":
+				label_name="The Sable Regent"; max_hp*=4.8*PINNACLE_LIFE_MULTIPLIER; attack_damage*=1.12; tint=Color("#5c392e"); attack_type="fire"; defenses.fire_res=0.28; defenses.void_res=0.22; defenses.block=0.04
+			"sable_ember","sable_frost","sable_void":
+				var band:=["sable_ember","sable_frost","sable_void"].find(boss_style)
+				label_name=["Ember Confessor","Rime Penitent","Hollow Celebrant"][band]; max_hp*=1.02; speed=2.2; attack_type=["fire","frost","void"][band]; tint=Color(["#895745","#526b77","#63516e"][band])
 			"gravefault":
 				label_name="The Rootburrow Wyrm"; max_hp*=1.35; attack_damage*=0.95; tint=Color("#57694a"); attack_type="physical"; speed=2.25
 			"castellan":
@@ -113,7 +118,7 @@ func configure(type: String,depth: int,risk:Dictionary={},is_elite:bool=false,st
 			"forge":
 				label_name="The Furnace Castellan"; max_hp*=1.32; tint=Color("#824d39"); attack_type="fire"; defenses.fire_res=0.38
 		if boss_style!="": reach=6.0; trigger_dist=12
-		if boss_style in ["bellkeeper","hart","threadless"]: reach=8.0; trigger_dist=22.0
+		if boss_style in ["bellkeeper","hart","threadless","sable"]: reach=8.0; trigger_dist=22.0
 		if boss_style=="quarry": reach=5.2; trigger_dist=10.0
 	max_hp*=float(risk.get("health",1.0))
 	attack_damage*=float(risk.get("damage",1.0))
@@ -204,7 +209,7 @@ func _ready() -> void:
 		else:
 			GEO.box(visual,Vector3(0.095,0.06,0.63),iron,Vector3(0.46,0.82,-0.36))
 			GEO.box(visual,Vector3(0.24,0.07,0.08),dark,Vector3(0.46,0.82,-0.06))
-		if boss_style in ["bellkeeper","threadless"]:
+		if boss_style in ["bellkeeper","threadless","sable"]:
 			var bronze:=GEO.material(Color("#b49150"),0.1,0.48)
 			GEO.cylinder(visual,0.27,0.16,bronze,Vector3(0,1.78,0),8)
 			for i in 6:
@@ -253,7 +258,7 @@ func _ready() -> void:
 	ring.ring_segments=5
 	telegraph=GEO.instance(self,ring,GEO.material(Color("#f06b52"),0.80),Vector3(0,0.09,0))
 	telegraph.visible=false
-	if boss_style in ["bellkeeper","threadless"]:
+	if boss_style in ["bellkeeper","threadless","sable"]:
 		var seal:=TorusMesh.new()
 		seal.inner_radius=1.5
 		seal.outer_radius=1.78
@@ -378,6 +383,16 @@ func _prepare_attack(target:Vector3,dir:Vector3)->void:
 				strike_radius=[4.0,2.1,3.1][pattern]
 				windup=[1.25,0.8,1.35][pattern]
 				strike_hazard=pattern==2
+			"sable":
+				var pattern:=attack_cycle%4
+				aimed=pattern!=1; strike_spell=aimed
+				strike_type=["fire","physical","frost","void"][pattern]
+				strike_radius=[2.8,4.2,2.4,3.5][pattern]
+				windup=[0.90,1.20,0.75,1.45][pattern]
+				strike_hazard=pattern in [0,3]
+			"sable_ember","sable_frost","sable_void":
+				aimed=heavy; strike_spell=heavy; strike_radius=2.7 if heavy else 1.9; windup=1.0 if heavy else 0.70
+				strike_hazard=heavy
 			"gravefault":
 				aimed=heavy; strike_spell=heavy; strike_type="void" if heavy else "physical"
 				strike_radius=3.2 if heavy else 2.4; windup=1.1 if heavy else 0.7
@@ -441,7 +456,7 @@ func tick(delta: float,target: Vector3,separation: Vector3,world=null) -> Dictio
 	elif recovery>0:
 		recovery-=delta*conditions.move_factor()
 		telegraph.visible=false
-	elif dist<reach and clear and (kind!="guardian" or boss_style=="" or dist<3.5 or attack_cycle%2==1 or boss_style in ["cloister","bellkeeper","hart","threadless"]):
+	elif dist<reach and clear and (kind!="guardian" or boss_style=="" or dist<3.5 or attack_cycle%2==1 or boss_style in ["cloister","bellkeeper","hart","threadless","sable"]):
 		_prepare_attack(target,dir)
 	else:
 		nav_delay-=delta

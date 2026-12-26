@@ -4,8 +4,8 @@ extends RefCounted
 const TILE:=2.0
 const SPACING:=7
 const STEP:=[Vector2i(1,0),Vector2i(-1,0),Vector2i(0,1),Vector2i(0,-1)]
-const GRID_SIZE:=4
-const START_ROOM:=Vector2i(1,3)
+const GRID_SIZE:=5
+const START_ROOM:=Vector2i(2,4)
 const ROUTES:=[
 	{"name":"Charted","desc":"Standard enemy strength; normal rewards.","health":1.0,"damage":1.0,"speed":1.0,"loot":1.0,"xp":1.0,"level":0,"elites":0,"pack":0},
 	{"name":"Forsaken","desc":"+25% enemy life, +15% damage, more elites. +35% loot, +20% XP.","health":1.25,"damage":1.15,"speed":1.0,"loot":1.35,"xp":1.20,"level":0,"elites":2,"pack":1},
@@ -25,7 +25,7 @@ const BIOMES:=[
 static func league_flags(seed_value:int,_depth:int,expedition:int)->Dictionary:
 	var r:=RandomNumberGenerator.new()
 	r.seed=seed_for(seed_value,expedition)+183179
-	return {"oath":r.randf()<0.35,"hunt":r.randf()<0.45,"gravefault":r.randf()<0.35,"loom":r.randf()<0.40,"kiln":true}
+	return {"oath":r.randf()<0.35,"hunt":r.randf()<0.45,"gravefault":r.randf()<0.35,"loom":r.randf()<0.40,"kiln":expedition==1 or r.randf()<0.50,"procession":true}
 
 static func seed_for(seed_value:int,expedition:int)->int:
 	# Same stream as the original first T1 map; subsequent layouts depend
@@ -51,7 +51,7 @@ static func tile_at(pos:Vector3)->Vector2i:
 	return Vector2i(roundi(pos.x/TILE),roundi(pos.z/TILE))
 
 static func center(room:Vector2i)->Vector2i:
-	return room*SPACING-Vector2i(10,10)
+	return room*SPACING-Vector2i(14,14)
 
 static func route_def(route:int)->Dictionary:
 	return ROUTES[clampi(route,0,2)].duplicate()
@@ -68,7 +68,7 @@ static func neighbors(room:Vector2i,curved:bool)->Array[Vector2i]:
 	return result.filter(func(r): return r.x>=0 and r.x<GRID_SIZE and r.y>=0 and r.y<GRID_SIZE)
 
 static func _site(room:Vector2i,style:int,rng:RandomNumberGenerator)->Vector2:
-	var p:=Vector2((room.x-1.5)*12.8+(float(room.y%2)-0.5)*6.4,(room.y-1.5)*13.4)
+	var p:=Vector2((room.x-2.0)*12.8+(float(room.y%2)-0.5)*6.4,(room.y-2.0)*13.4)
 	# Three composition families, not just swapped textures: offset precincts,
 	# winding ravines, and a splayed network with diagonal streets.
 	if style==1: p.x+=sin(float(room.y)*1.65)*1.8; p.y+=sin(float(room.x)*1.55)*1.05
@@ -199,8 +199,8 @@ static func _bake_geometry(rooms:Array,edges:Array,shapes:Dictionary,special:Arr
 		if Geometry2D.is_point_in_polygon(mid+normal*2.94*side,polygon): return {}
 	var tiles:Dictionary={}
 	var interior:Dictionary={}
-	for x in range(-16,17):
-		for z in range(-16,17):
+	for x in range(-21,22):
+		for z in range(-21,22):
 			var center:=Vector2(x*TILE,z*TILE)
 			if not Geometry2D.is_point_in_polygon(center,polygon): continue
 			var tile:=Vector2i(x,z)
@@ -233,14 +233,14 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int,force_ort
 	var curved:=not force_orthogonal and style>=0
 	var rooms:Array[Vector2i]=[START_ROOM]
 	var edges:Array=[]
-	var exit_room:=Vector2i(0 if rng.randi_range(0,1)==0 else 3,0)
+	var exit_room:=Vector2i(0 if rng.randi_range(0,1)==0 else 4,0)
 	var boss_candidates:=neighbors(exit_room,curved)
 	var boss_room:Vector2i=boss_candidates[rng.randi_range(0,boss_candidates.size()-1)]
 	# Retain an empty starting chamber and guaranteed forward lane.
 	for step in [Vector2i(-1,0),Vector2i(1,0),Vector2i(0,-1)]:
 		rooms.append(START_ROOM+step)
 		edges.append([START_ROOM,START_ROOM+step])
-	var target:=8 if expedition==1 else rng.randi_range(10,15)-2
+	var target:=12 if expedition==1 else rng.randi_range(15,20)-2
 	while rooms.size()<target or not rooms.any(func(room): return boss_room in neighbors(room,curved)):
 		var frontier:Array=[]
 		for room in rooms:
@@ -351,7 +351,7 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int,force_ort
 	var reserve:Array=trial_rooms.filter(func(room): return room not in kiln_rooms)
 	var chosen_kilns:Array=[]
 	var kiln_positions:Array[Vector3]=[]
-	for family in 3:
+	for family in (3 if flags.kiln else 0):
 		var pool:=kiln_rooms if not kiln_rooms.is_empty() else reserve
 		var room:Vector2i=pool.pop_at(kiln_rng.randi_range(0,pool.size()-1))
 		chosen_kilns.append(room)
@@ -363,7 +363,10 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int,force_ort
 			entry["kiln_leader"]=leader
 			if leader: entry.elite=true
 			leader=false
-	var result:Dictionary={"kiln_rooms":chosen_kilns,"kiln_positions":kiln_positions,"room_shapes":room_shapes,"room_centers":sites,"geometry":polygon,"interior_tiles":interior,"layout_style":("Connected precinct" if force_orthogonal and style>=0 else theme.layout_style),"edge_paths":paths,"league_flags":flags,"loom_pos":_position(sites[loom_room]),"fault_rooms":fault_rooms,"fault_positions":fault_positions,"fault_paths":fault_paths,"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"exit_room":exit_room,"exit_lock":exit_lock,"exit_dir":exit_dir,"oath_room":oath_room,"oath_pos":_position(sites[oath_room]),"hunt_positions":hunt_positions,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
+	var procession_candidates:Array=trial_rooms.filter(func(room): return room not in chosen_kilns and room!=oath_room and room!=loom_room and room not in fault_rooms and room not in selected_hunt)
+	if procession_candidates.is_empty(): procession_candidates=trial_rooms.filter(func(room): return room not in chosen_kilns)
+	var procession_room:Vector2i=procession_candidates[kiln_rng.randi_range(0,procession_candidates.size()-1)]
+	var result:Dictionary={"procession_room":procession_room,"procession_pos":_position(sites[procession_room]),"kiln_rooms":chosen_kilns,"kiln_positions":kiln_positions,"room_shapes":room_shapes,"room_centers":sites,"geometry":polygon,"interior_tiles":interior,"layout_style":("Connected precinct" if force_orthogonal and style>=0 else theme.layout_style),"edge_paths":paths,"league_flags":flags,"loom_pos":_position(sites[loom_room]),"fault_rooms":fault_rooms,"fault_positions":fault_positions,"fault_paths":fault_paths,"rooms":rooms,"edges":edges,"tiles":tiles,"start":start,"gate":gate,"boss_room":boss_room,"exit_room":exit_room,"exit_lock":exit_lock,"exit_dir":exit_dir,"oath_room":oath_room,"oath_pos":_position(sites[oath_room]),"hunt_positions":hunt_positions,"spawn":spawn,"biome":biome,"risk":risk,"required":ceili(spawn.size()*0.75)}
 	if not flags.oath: result.erase("oath_pos")
 	if not flags.loom: result.erase("loom_pos")
 	return result
@@ -381,11 +384,11 @@ static func line_open(tiles:Dictionary,a:Vector3,b:Vector3)->bool:
 
 static func navigation(tiles:Dictionary)->AStarGrid2D:
 	var grid:=AStarGrid2D.new()
-	grid.region=Rect2i(-16,-16,33,33)
+	grid.region=Rect2i(-21,-21,43,43)
 	grid.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_NEVER
 	grid.update()
-	for x in range(-16,17):
-		for y in range(-16,17):
+	for x in range(-21,22):
+		for y in range(-21,22):
 			var cell:=Vector2i(x,y)
 			grid.set_point_solid(cell,not tiles.has(cell))
 	return grid
