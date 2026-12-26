@@ -1,0 +1,114 @@
+name: Android POC
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: android-poc-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.8-stable"
+  GODOT_TEMPLATES_VERSION: "4.8.stable"
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Godot editor
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --silent --show-error -o /tmp/godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64"
+          ln -s "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" /tmp/godot/godot
+          echo /tmp/godot >> "$GITHUB_PATH"
+      - name: Import and test gameplay
+        run: |
+          set -euo pipefail
+          godot --version
+          godot --headless --editor --import --quit
+          godot --headless --script tests/run_tests.gd -- --test
+      - name: Capture rendered gameplay preview
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y xvfb
+          fi
+          timeout 120s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot --resolution 1280x720 --script tests/render_preview.gd -- --test
+          test -s build/preview.png
+      - name: Upload preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: signal-foundry-preview
+          path: build/preview.png
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    if: github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned Godot and Android templates
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}"
+          curl --fail --location --retry 3 --silent --show-error -o /tmp/godot.zip "$base/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64"
+          ln -s "/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" /tmp/godot/godot
+          echo /tmp/godot >> "$GITHUB_PATH"
+          curl --fail --location --retry 3 --silent --show-error -o /tmp/templates.tpz "$base/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          templates="$HOME/.local/share/godot/export_templates/$GODOT_TEMPLATES_VERSION"
+          mkdir -p "$templates"
+          unzip -j -q /tmp/templates.tpz 'templates/android_debug.apk' 'templates/android_release.apk' 'templates/version.txt' -d "$templates"
+          rm /tmp/templates.tpz /tmp/godot.zip
+      - name: Set up Android SDK and disposable debug signing
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platform-tools" "build-tools;36.1.0" "platforms;android-36"
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
+          cat > "$HOME/.config/godot/editor_settings-4.8.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          SETTINGS
+          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" -noprompt
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+      - name: Export APK and verify signing
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          godot --headless --editor --import --quit
+          godot --headless --export-debug Android build/signal-foundry.apk
+          test -s build/signal-foundry.apk
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose build/signal-foundry.apk
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging build/signal-foundry.apk | grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:)'
+          sha256sum build/signal-foundry.apk > build/signal-foundry.apk.sha256
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: signal-foundry-android
+          path: |
+            build/signal-foundry.apk
+            build/signal-foundry.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
