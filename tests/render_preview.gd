@@ -19,7 +19,7 @@ func _render() -> void:
 		printerr("Game render failed")
 		quit(1)
 		return
-	var waygate_buttons:=scene.hud.ui_targets.filter(func(t):return t.action=="maps")
+	var waygate_buttons:Array=scene.hud.ui_targets.filter(func(t):return t.action=="maps")
 	if waygate_buttons.size()!=1:
 		printerr("Hideout must expose exactly one Waygate button")
 		quit(1);return
