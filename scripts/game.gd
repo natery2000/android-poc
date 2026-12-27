@@ -43,6 +43,8 @@ var enemies: Array = []
 var drops: Array[Dictionary] = []
 var projectiles: Array[Dictionary] = []
 const MAX_PROJECTILES:=96
+const PROJECTILE_CELL:=4.0
+var projectile_batches:Dictionary={}
 var combat_clock:=0.0
 var repeated_logged:Dictionary={}
 var loom_active:=false
@@ -134,6 +136,8 @@ func _ready() -> void:
 	hud.oath_requested.connect(_oath_action)
 	hud.exalt_requested.connect(_exalt_skill)
 	hud.kiln_requested.connect(_craft_kiln)
+	hud.anneal_requested.connect(_craft_anneal)
+	hud.exchange_requested.connect(_exchange_kiln)
 	hud.audio_requested.connect(sound.toggle)
 	flash_material=GEO.material(Color("#d5bd8c"),0.8)
 	bolt_material=GEO.material(Color("#ef9d53"),1.5)
@@ -173,6 +177,7 @@ func _build_zone() -> void:
 	sable_stage=0; sable_active=false; sable_timer=0.0; sable_remaining=0; sable_done=false
 	drops.clear()
 	projectiles.clear()
+	projectile_batches.clear()
 	effects.clear()
 	combat_clock=0.0
 	last_impact=-1.0
@@ -485,22 +490,57 @@ func _spawn_volley(plan:Dictionary,direction:Vector3)->void:
 	var count:int=mini(int(plan.projectiles),MAX_PROJECTILES)
 	for i in count:
 		while projectiles.size()>=MAX_PROJECTILES:
-			projectiles[0].node.queue_free()
 			projectiles.pop_front()
 		var heading:=direction.rotated(Vector3.UP,(float(i)-float(count-1)*0.5)*(0.58 if roaming else (0.23 if plan.id=="kilnspite" else 0.18))).normalized()
 		if roaming: heading=heading.rotated(Vector3.UP,rng.randf_range(-0.13,0.13))
-		var node:=Node3D.new()
-		zone.add_child(node)
-		node.position=hero.position+Vector3(0,0.45 if roaming else 0.85,0)+heading*0.50
-		FX.projectile(node,str(plan.id))
-		node.rotation.y=atan2(-heading.x,-heading.z)
-		projectiles.append({"node":node,"direction":heading,"remaining":float(plan.duration) if roaming else float(plan.range)/float(plan.velocity),"plan":plan,"seen":seen,"pierce":int(plan.pierce)+(1 if roaming else 0),"chain":plan.chain,"factor":1.0,"phase":rng.randf_range(0,TAU),"roaming":roaming})
+		var position:Vector3=hero.position+Vector3(0,0.45 if roaming else 0.85,0)+heading*0.50
+		projectiles.append({"position":position,"direction":heading,"remaining":float(plan.duration) if roaming else float(plan.range)/float(plan.velocity),"plan":plan,"seen":seen,"pierce":int(plan.pierce)+(1 if roaming else 0),"chain":plan.chain,"factor":1.0,"phase":rng.randf_range(0,TAU),"roaming":roaming})
+	_sync_projectile_batches()
+
+# One draw batch per active skill instead of two scene nodes per projectile.
+# Additive meshes retain their original geometry and material.
+func _sync_projectile_batches()->void:
+	var counts:Dictionary={}
+	for p in projectiles:
+		var id:String=p.plan.id
+		if not projectile_batches.has(id):
+			var asset:=FX.projectile_asset(id)
+			var batch:=MultiMeshInstance3D.new()
+			var multi:=MultiMesh.new()
+			multi.transform_format=MultiMesh.TRANSFORM_3D
+			multi.mesh=asset.mesh
+			multi.instance_count=MAX_PROJECTILES
+			multi.visible_instance_count=0
+			multi.custom_aabb=AABB(Vector3(-48,-2,-48),Vector3(96,8,96))
+			batch.multimesh=multi
+			batch.material_override=asset.material
+			batch.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			zone.add_child(batch)
+			projectile_batches[id]=batch
+		var count:int=counts.get(id,0)
+		var direction:Vector3=p.direction
+		var rotation:=Basis(Vector3.UP,atan2(-direction.x,-direction.z))
+		projectile_batches[id].multimesh.set_instance_transform(count,Transform3D(rotation,p.position))
+		counts[id]=count+1
+	for id in projectile_batches:
+		projectile_batches[id].multimesh.visible_instance_count=int(counts.get(id,0))
+
+func _projectile_cell(at:Vector3)->Vector2i:
+	return Vector2i(floori(at.x/PROJECTILE_CELL),floori(at.z/PROJECTILE_CELL))
 
 func _update_projectiles(delta:float)->void:
+	if projectiles.is_empty(): return
+	# Build once per physics tick, query only the cells intersecting the
+	# swept projectile segment; retain exact segment-distance and wall tests.
+	var buckets:Dictionary={}
+	for enemy in enemies:
+		if not enemy.active: continue
+		var cell:=_projectile_cell(enemy.position)
+		if not buckets.has(cell): buckets[cell]=[]
+		buckets[cell].append(enemy)
 	for i in range(projectiles.size()-1,-1,-1):
 		var p:Dictionary=projectiles[i]
-		var node:Node3D=p.node
-		var before:=node.position
+		var before:Vector3=p.position
 		if p.roaming:
 			# Smooth, seeded wavering and reflect on map edges, rather than
 			# recreating straight shots. Shared, permanent per-cast hit ledger.
@@ -514,25 +554,28 @@ func _update_projectiles(delta:float)->void:
 			next=before+Vector3(p.direction)*float(p.plan.velocity)*delta
 			if not world.line_open(before,next): next=before
 			blocked=false
-		node.position=next
-		node.rotation.y=atan2(-p.direction.x,-p.direction.z)
+		p.position=next
 		p.remaining=float(p.remaining)-delta
 		var consumed:=blocked
 		if not consumed:
 			var first:Variant=null
 			var first_distance:=INF
 			var a:=Vector2(before.x,before.z)
-			var b:=Vector2(node.position.x,node.position.z)
-			for enemy in enemies:
-				if not enemy.active: continue
-				var eid:int=enemy.get_instance_id()
-				if p.seen.has(eid): continue
-				var point:=Vector2(enemy.position.x,enemy.position.z)
-				var distance:=point.distance_to(a)
-				# Cheap distance rejection BEFORE line tests.
-				if distance>motion.length()+1.0 or distance>=first_distance: continue
-				if point.distance_to(Geometry2D.get_closest_point_to_segment(point,a,b))<0.86 and world.line_open(before,enemy.position):
-					first=enemy; first_distance=distance
+			var b:=Vector2(next.x,next.z)
+			var low:=_projectile_cell(Vector3(minf(a.x,b.x)-0.86,0,minf(a.y,b.y)-0.86))
+			var high:=_projectile_cell(Vector3(maxf(a.x,b.x)+0.86,0,maxf(a.y,b.y)+0.86))
+			var radius_sq:float=pow(motion.length()+1.0,2)
+			for cx in range(low.x,high.x+1):
+				for cz in range(low.y,high.y+1):
+					for enemy in buckets.get(Vector2i(cx,cz),[]):
+						if not is_instance_valid(enemy) or enemy.is_queued_for_deletion() or not enemy.active: continue
+						var eid:int=enemy.get_instance_id()
+						if p.seen.has(eid): continue
+						var point:=Vector2(enemy.position.x,enemy.position.z)
+						var distance:=point.distance_squared_to(a)
+						if distance>radius_sq or distance>=first_distance: continue
+						if point.distance_squared_to(Geometry2D.get_closest_point_to_segment(point,a,b))<0.7396 and world.line_open(before,enemy.position):
+							first=enemy; first_distance=distance
 			if first!=null:
 				var at:Vector3=first.position
 				p.seen[first.get_instance_id()]=true
@@ -546,12 +589,12 @@ func _update_projectiles(delta:float)->void:
 						p.chain-=1
 						p.factor=float(p.factor)*0.88
 						p.direction=_flat_dir(at,target.position)
-						node.position=at+Vector3(0,0.45 if p.roaming else 0.8,0)+p.direction*0.35
+						p.position=at+Vector3(0,0.45 if p.roaming else 0.8,0)+p.direction*0.35
 						if not p.roaming: p.remaining=maxf(float(p.remaining),0.38)
 				else: consumed=true
-		if consumed or p.remaining<=0 or (world.tiles.is_empty() and (absf(node.position.x)>WORLD.HALF_X or absf(node.position.z)>WORLD.HALF_Z)):
-			node.queue_free()
+		if consumed or p.remaining<=0 or (world.tiles.is_empty() and (absf(p.position.x)>WORLD.HALF_X or absf(p.position.z)>WORLD.HALF_Z)):
 			projectiles.remove_at(i)
+	_sync_projectile_batches()
 
 func _hit_plan(enemy,plan:Dictionary,factor:=1.0)->void:
 	_hit(enemy,plan.id,factor,plan.source,plan.packet,float(plan.ailment))
@@ -1181,6 +1224,23 @@ func _craft_kiln(index:int,line:int,family:int,item_id:String)->void:
 		_save()
 		if OS.is_debug_build(): print("GRAVENWAKE_KILN_CRAFT ",family," ",line)
 	else: hud.note("Recast unavailable.")
+
+func _craft_anneal(index:int,line:int,item_id:String)->void:
+	if not in_hideout or transitioning or hp<=0 or save_blocked or hud.modal!="kiln" or index<0 or index>=state.inventory.size() or state.inventory[index].id!=item_id: return
+	if state.craft_anneal(index,line,rng):
+		sound.play("craft",-10.0)
+		hud.note("Affix annealed.")
+		hud.compare_report.clear()
+		_save()
+	else: hud.note("Anneal unavailable.")
+
+func _exchange_kiln(index:int,source:int,target:int,grade:int,item_id:String)->void:
+	if not in_hideout or transitioning or hp<=0 or save_blocked or hud.modal!="kiln" or index<0 or index>=state.inventory.size() or state.inventory[index].id!=item_id: return
+	if grade<KILN.required_heat(state.inventory[index].level): return
+	if KILN.exchange(state.kiln_marks,source,target,grade):
+		sound.play("craft",-12.0)
+		hud.note("Mark exchanged.")
+		_save()
 
 func _inventory_action(action:String,index:int) -> void:
 	var result:=false

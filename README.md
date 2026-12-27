@@ -213,3 +213,10 @@ Source textures/key art created specifically for this game. Audio samples genera
 - Passives: real miniature graph, direct talent focus; stat values visible on large selectable cards, stable IDs and allocations.
 - Presentation: smoothed curved profile meshes, beveled stacked masonry, cohesive slate floor dressing and shared micro-normal materials. Original source-authored geometry remains stylized; actual low-end phone performance needs field testing.
 - Android version code 13 (same package, signing identity and save schema). Google Play bundle build only, no publication.
+
+## 1.2.2 — Crafting, linear maps and mobile performance
+
+- Black Kiln annealing promotes one selected affix by one tier, respecting the item's level cap. Existing drop weights, affix identity and other rolls stay unchanged. Costs rise from 2/3 sigils/shards to 20/24 for the final step; variable numeric rolls preserve their percentile.
+- Exchange two surplus marks for one selected-family mark at the same heat. No heat upgrading.
+- Saltbound Causeway and Mourning Ravine add continuous, original single-route layouts with sequential packs, league sites, a terminal guardian and exit.
+- Projectiles now use pooled skill-specific MultiMeshes and a per-tick enemy spatial index. All existing count, collision, shared hit, bounce, pierce, chain and lifespan rules remain.

@@ -505,6 +505,21 @@ func craft_kiln(index:int,line:int,family:int,rng:RandomNumberGenerator)->bool:
 	inventory[index]=item
 	return true
 
+func can_anneal(index:int,line:int)->bool:
+	if index<0 or index>=inventory.size(): return false
+	var cost:=ITEMS.anneal_cost(inventory[index],line)
+	return not cost.is_empty() and sigils>=int(cost.sigils) and shards>=int(cost.shards)
+
+func craft_anneal(index:int,line:int,rng:RandomNumberGenerator)->bool:
+	if not can_anneal(index,line): return false
+	var cost:=ITEMS.anneal_cost(inventory[index],line)
+	var item:=ITEMS.anneal(inventory[index],line,rng)
+	if item.is_empty() or not ITEMS.valid(item): return false
+	sigils-=int(cost.sigils)
+	shards-=int(cost.shards)
+	inventory[index]=item
+	return true
+
 func currency(name:String)->int:
 	match name:
 		"dust": return dust

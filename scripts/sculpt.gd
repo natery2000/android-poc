@@ -126,7 +126,13 @@ static func prop(parent:Node3D,at:Vector3,biome:String,m:Dictionary,rng:RandomNu
 			for x in [-0.37,0.37]:
 				GEO.cylinder(parent,0.08,0.22,m.bronze,at+Vector3(x,1.15,0.5),6)
 				GEO.cylinder(parent,0.055,0.14,m.amber,at+Vector3(x,1.32,0.5),5,0.005)
-		"fen":
+		"causeway":
+			# Broken roadside mileposts and iron hooks on the ancient raised road.
+			GEO.rounded_block(parent,Vector3(1.05,0.30,0.85),m.dark,at+Vector3.UP*0.15)
+			GEO.rounded_block(parent,Vector3(0.55,1.30,0.48),m.stone,at+Vector3.UP*0.88,Vector3(0,rng.randf_range(-0.22,0.22),0.06))
+			GEO.rounded_block(parent,Vector3(0.75,0.18,0.65),m.edge,at+Vector3.UP*1.55)
+			GEO.box(parent,Vector3(0.31,0.36,0.06),m.iron,at+Vector3(0,1.19,0.26))
+		"fen","ravine":
 			dead_tree(parent,at,m,rng)
 			for i in 7:
 				var a:=i*2.399

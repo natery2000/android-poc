@@ -7,6 +7,8 @@ var map_sable:=Vector2(INF,INF)
 var kiln_present:=false
 var toast_time:=0.0
 signal kiln_requested(index:int,line:int,family:int,item_id:String)
+signal anneal_requested(index:int,line:int,item_id:String)
+signal exchange_requested(index:int,source:int,target:int,grade:int,item_id:String)
 var kiln_remaining:Array=[0,0,0]
 var map_kiln:Dictionary={}
 var kiln_line:=-1
@@ -266,6 +268,8 @@ func _press(point:Vector2,index:int)->bool:
 				"kiln_line": kiln_line=int(t.value)
 				"kiln_family": kiln_family=int(t.value)
 				"kiln_craft": kiln_requested.emit(selection,kiln_line,kiln_family,kiln_item_id)
+				"anneal": anneal_requested.emit(selection,kiln_line,kiln_item_id)
+				"kiln_exchange": exchange_requested.emit(selection,int(t.value[0]),kiln_family,int(t.value[1]),kiln_item_id)
 
 				"auto_toggle": inventory_action.emit("auto",int(t.value))
 				"compare":
@@ -760,7 +764,7 @@ func _draw_item(item:Dictionary,start:Vector2,equipped:bool)->void:
 		if not in_hideout: _text("Kiln available in refuge.",Vector2(rx,button_y+151),12,MUTED)
 
 func _draw_kiln()->void:
-	var r:=_modal_background("BLACK KILN · RECAST")
+	var r:=_modal_background("BLACK KILN")
 	if selection<0 or selection>=state.inventory.size() or state.inventory[selection].id!=kiln_item_id: return
 	var item:Dictionary=state.inventory[selection]
 	var x:=r.position.x+30
@@ -785,7 +789,15 @@ func _draw_kiln()->void:
 		_fit_text(label,rect.position+Vector2(12,26),16,485,GOLD if index==kiln_line else INK)
 		if index==kiln_line: draw_rect(rect,GOLD,false,2)
 		ui_targets.append({"rect":rect,"action":"kiln_line","value":index})
-	_text("Only the selected line changes. Other rolls stay exactly as they are.",Vector2(x,y+440),13,MUTED)
+	var ready:bool=in_hideout and oath_info.get("save_ok",false)
+	var anneal:=ITEMS.anneal_cost(item,kiln_line)
+	_text("ANNEAL SELECTED AFFIX",Vector2(x,y+350),17,GOLD)
+	_text("Sigils %d  ·  Shards %d" % [state.sigils,state.shards],Vector2(x,y+374),14,MUTED)
+	var anneal_label:="Select an affix below its tier cap"
+	if not anneal.is_empty():
+		anneal_label="T%d → T%d  ·  %d sigils / %d shards" % [ITEMS.display_tier(anneal.tier-1),ITEMS.display_tier(anneal.tier),anneal.sigils,anneal.shards]
+	_button(Rect2(x,y+389,510,48),anneal_label,"anneal",null,ready and state.can_anneal(selection,kiln_line))
+	_fit_text("Same affix, one tier stronger. Other lines untouched.",Vector2(x,y+458),12,510,MUTED)
 	_text("Choose a mark family",Vector2(rx,y),22,GOLD)
 	var cost:=KILN.cost(item.level)
 	var grade:=KILN.required_heat(item.level)
@@ -802,10 +814,18 @@ func _draw_kiln()->void:
 		ui_targets.append({"rect":rect,"action":"kiln_family","value":family})
 	var pool:=ITEMS.kiln_pool(item,kiln_line,kiln_family)
 	_text("%d favored modifiers  •  75%% family" % pool.size(),Vector2(rx,y+255),16,GOLD)
-	for i in mini(pool.size(),5):
+	for i in mini(pool.size(),2):
 		var def:Dictionary=pool[i]
 		_fit_text("• "+ITEMS.STAT_LABELS[def.stat],Vector2(rx,y+278+i*19),13,485,INK)
-	if pool.size()>5: _text("…and %d others" % (pool.size()-5),Vector2(rx,y+373),12,MUTED)
+	if pool.size()>2: _text("…and %d others" % (pool.size()-2),Vector2(rx,y+315),12,MUTED)
+	var exchange_row:=0
+	for source in 3:
+		if source==kiln_family: continue
+		var exchange_grade:=KILN.exchange_heat(state.kiln_marks,source,item.level)
+		var label:="2 %s → 1 %s" % [KILN.FAMILIES[source],KILN.FAMILIES[kiln_family]]
+		if exchange_grade>=0: label+=" (%s)" % KILN.HEATS[exchange_grade]
+		_button(Rect2(rx+exchange_row*255,y+333,245,44),label,"kiln_exchange",[source,exchange_grade],ready and exchange_grade>=0)
+		exchange_row+=1
 	_button(Rect2(rx,y+389,500,48),"RECAST  ·  %d %s MARKS" % [cost,KILN.FAMILIES[kiln_family]],"kiln_craft",null,in_hideout and oath_info.get("save_ok",false) and state.can_kiln(selection,kiln_line,kiln_family))
 	_fit_text("25% off-family if available; tier and value remain random.",Vector2(rx,y+458),12,500,MUTED)
 

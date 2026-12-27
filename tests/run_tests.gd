@@ -145,6 +145,37 @@ func _run()->void:
 	check(KILN.required_heat(7)==0 and KILN.required_heat(8)==1 and KILN.required_heat(12)==1 and KILN.required_heat(13)==2,"heat groups include boss +2 drops")
 	var unique_kiln:=ITEMS.roll(a,14,4,"u_codex")
 	check(ITEMS.kiln_pool(unique_kiln,-1,0).is_empty(),"unique protected from kiln")
+	# Annealing uses existing currencies and costs, not a changed drop table.
+	var anneal_rng:=seeded(88007)
+	var anneal_char=CHARACTER.new();anneal_char.initialize(88007)
+	var anneal_gear:=ITEMS.roll(anneal_rng,15,3,"rift_staff")
+	var anneal_affix:Dictionary=anneal_gear.affixes[0]
+	while anneal_affix.tier!=1 or anneal_affix.stat in ["skill_rank_bonus","pierce_count","chain_count","projectile_count"]:
+		anneal_gear=ITEMS.roll(anneal_rng,15,3,"rift_staff")
+		anneal_affix=anneal_gear.affixes[0]
+	check(anneal_char.pickup(anneal_gear),"annealing fixture")
+	anneal_char.sigils=0;anneal_char.shards=0
+	var before_anneal:Dictionary=anneal_char.to_dict().duplicate(true)
+	check(not anneal_char.craft_anneal(0,0,anneal_rng) and anneal_char.to_dict()==before_anneal,"cannot anneal without currency")
+	anneal_char.sigils=100;anneal_char.shards=100
+	var total_sigils:=0;var total_shards:=0
+	for step in 4:
+		var prior:Dictionary=anneal_char.inventory[0].duplicate(true)
+		var cost:=ITEMS.anneal_cost(prior,0)
+		total_sigils+=int(cost.sigils);total_shards+=int(cost.shards)
+		check(anneal_char.craft_anneal(0,0,anneal_rng),"paid promotion succeeds")
+		var improved:Dictionary=anneal_char.inventory[0]
+		check(ITEMS.valid(improved) and improved.id==prior.id and improved.affixes[0].id==prior.affixes[0].id and improved.affixes[0].tier==prior.affixes[0].tier+1,"anneal preserves identity and improves one grade")
+		check(improved.affixes.slice(1)==prior.affixes.slice(1),"anneal preserves every other modifier")
+		check(anneal_char.sigils==100-total_sigils and anneal_char.shards==100-total_shards,"anneal debits exact cost")
+	check(anneal_char.inventory[0].affixes[0].tier==5 and not anneal_char.can_anneal(0,0),"T1 is final tier")
+	var low_gear:=ITEMS.roll(anneal_rng,1,2)
+	check(ITEMS.anneal_cost(low_gear,0).is_empty() and ITEMS.anneal_cost(unique_kiln,0).is_empty(),"item level and unique cap annealing")
+	var wallet:=[ [0,0,0],[9,2,5],[0,4,0] ]
+	check(KILN.exchange_heat(wallet,1,13)==2 and KILN.exchange_heat(wallet,2,13)==-1,"exchange only usable single heat")
+	check(KILN.exchange(wallet,1,0,2) and wallet==[[0,0,1],[9,2,3],[0,4,0]],"two surplus marks convert to same heat")
+	var wallet_copy:=wallet.duplicate(true)
+	check(not KILN.exchange(wallet,1,1,0) and not KILN.exchange(wallet,2,0,2) and wallet==wallet_copy,"invalid exchanges atomic")
 	var kp:=COMBAT.profile("kilnspite",STATS.DEFAULTS)
 	var kstats:=STATS.DEFAULTS.duplicate()
 	kstats.projectile_count=2;kstats.projectile_speed_inc=0.30;kstats.cast_speed=0.30;kstats.fire_inc=0.5;kstats.spell_inc=0.2;kstats.spell_crit_chance=0.10
@@ -345,6 +376,13 @@ func _run()->void:
 				check(kiln_pack.size()>=4 and kiln_pack.all(func(row): return row.room==map.kiln_rooms[family]) and kiln_pack.filter(func(row): return row.kiln_leader and row.elite).size()==1,"kiln pack marked with one elite foreman")
 			check(map.room_shapes.size()==map.rooms.size(),"varied room footprint catalog")
 			themes[map.biome.id]=true
+			if map.biome.id in ["causeway","ravine"]:
+				check(not map.geometry.is_empty() and map.layout_style.begins_with("Linear"),"linear theme never falls back to grid")
+				for i in range(map.rooms.size()-1):
+					check(map.edges[i]==[map.rooms[i],map.rooms[i+1]],"linear maps have one forward path")
+				var mid:Vector2=Vector2(map.exit_lock.x,map.exit_lock.z)
+				var normal:Vector2=map.exit_dir.orthogonal()
+				check(not Geometry2D.is_point_in_polygon(mid+normal*2.94,map.geometry) and not Geometry2D.is_point_in_polygon(mid-normal*2.94,map.geometry),"linear guardian gate spans contour")
 			if map.geometry.is_empty():
 				orthogonal_count+=1
 				if map.biome.id=="keep":
@@ -402,7 +440,7 @@ func _run()->void:
 			check(bosses==1 and elites>=1+int(map.risk.elites),"elite budget and one guardian")
 			check(DUNGEONS.line_open(map.tiles,map.start,map.start) and not DUNGEONS.line_open(map.tiles,map.start,Vector3(60,0,60)),"wall LOS blocks outside layout")
 	check(distinct.size()>8,"varied room graph")
-	check(polygon_count>70 and orthogonal_count>40 and styles.size()==3 and themes.size()==7 and castle_count>0,"organic and architectural map families vary")
+	check(polygon_count>70 and orthogonal_count>40 and styles.size()==5 and themes.size()==9 and castle_count>0,"organic and architectural map families vary")
 	# Holding the expedition identity constant must hold the entire map
 	# plan constant, even when selecting a different chart tier or risk.
 	for sample in range(1,21):
@@ -709,6 +747,7 @@ func _run()->void:
 	scene.stats=scene.state.stats()
 	scene.state.links["lance"]=["fan","needle"]
 	scene.projectiles.clear()
+	scene._sync_projectile_batches()
 	scene.cooldowns.clear()
 	scene.focus=scene.stats.max_focus
 	var test_target=scene.enemies[0]
@@ -728,8 +767,8 @@ func _run()->void:
 	check(test_target.hp<1000 and second.hp<1000,"live projectile pierces into second target")
 	check(test_target.hp>850,"projectile target doesn't take all three hits")
 	# Chain support redirects after impact. Use a separate cast with no pierce.
-	for projectile in scene.projectiles: projectile.node.queue_free()
 	scene.projectiles.clear()
+	scene._sync_projectile_batches()
 	scene.state.links["lance"]=["relay"]
 	scene.cooldowns.clear()
 	scene.focus=scene.stats.max_focus
@@ -765,8 +804,8 @@ func _run()->void:
 	check(scene.fields.is_empty(),"four-pulse field expires")
 
 	# A real roaming cast reflects from a wall, carries its snapshot and expires.
-	for projectile in scene.projectiles: projectile.node.queue_free()
 	scene.projectiles.clear()
+	scene._sync_projectile_batches()
 	scene.state.bind_skill(2,"stormglass")
 	scene.state.links["stormglass"]=["fan","momentum"]
 	scene.cooldowns.clear()
@@ -776,7 +815,7 @@ func _run()->void:
 	if not scene.projectiles.is_empty():
 		var mote_live:Dictionary=scene.projectiles[0]
 		var edge_tile:=DUNGEONS.tile_at(scene.world.start_pos)+Vector2i(0,1)
-		mote_live.node.position=DUNGEONS.world_pos(edge_tile)+Vector3(0,0.45,0.9)
+		mote_live.position=DUNGEONS.world_pos(edge_tile)+Vector3(0,0.45,0.9)
 		mote_live.direction=Vector3(0,0,1)
 		mote_live.phase=0.0
 		scene._update_projectiles(0.1)
@@ -785,7 +824,7 @@ func _run()->void:
 	test_target.position=scene.hero.position+Vector3(0,0,-2)
 	test_target.hp=1000
 	for live_mote in scene.projectiles:
-		live_mote.node.position=test_target.position+Vector3(0,0.45,0.2)
+		live_mote.position=test_target.position+Vector3(0,0.45,0.2)
 		live_mote.direction=Vector3.FORWARD
 		live_mote.phase=0.0
 	scene._update_projectiles(0.02)
@@ -793,13 +832,22 @@ func _run()->void:
 	check(once<1000 and scene.projectiles[0].seen.has(test_target.get_instance_id()),"stormglass hits once and shares the hit ledger")
 	scene.combat_clock+=1.0
 	for live_mote in scene.projectiles:
-		live_mote.node.position=test_target.position+Vector3(0,0.45,0.2)
+		live_mote.position=test_target.position+Vector3(0,0.45,0.2)
 		live_mote.direction=Vector3.FORWARD
 	scene._update_projectiles(0.02)
 	check(near(test_target.hp,once),"bounces and simultaneous motes cannot re-hit enemy in same cast")
 	for projectile in scene.projectiles: projectile.remaining=0.001
 	scene._update_projectiles(0.01)
 	check(scene.projectiles.is_empty(),"stormglass expires after lifetime")
+	check(scene.projectile_batches["stormglass"].multimesh.visible_instance_count==0,"expired projectiles disappear from batch")
+	var stress:=COMBAT.profile("stormglass",scene.stats)
+	stress.projectiles=12
+	for i in 8: scene._spawn_volley(stress,Vector3.FORWARD)
+	check(scene.projectiles.size()==scene.MAX_PROJECTILES and scene.projectile_batches["stormglass"].multimesh.visible_instance_count==scene.MAX_PROJECTILES,"96 projectiles share one mesh batch")
+	for i in 12: scene._update_projectiles(1.0/60.0)
+	check(scene.projectile_batches["stormglass"].multimesh.visible_instance_count==scene.projectiles.size(),"batch tracks live projectiles during update")
+	scene.projectiles.clear()
+	scene._sync_projectile_batches()
 	scene.state.bind_skill(2,"kilnspite")
 	scene.state.links["kilnspite"]=[]
 	scene.cooldowns.clear();scene.focus=scene.stats.max_focus
@@ -810,8 +858,8 @@ func _run()->void:
 	check(scene.projectiles.size()==3 and scene.projectiles[0].pierce==1 and scene.projectiles[0].plan.id=="kilnspite","live Kilnspite three splinters")
 	for i in 50: scene._update_projectiles(1.0/60.0)
 	check(test_target.hp<1000 and second.hp<1000 and test_target.hp>850,"live splinters hit two enemies but do not shotgun one target")
-	for projectile in scene.projectiles: projectile.node.queue_free()
 	scene.projectiles.clear()
+	scene._sync_projectile_batches()
 	scene.stats.ward=25.0
 	scene.ward=25.0
 	var health:float=scene.hp

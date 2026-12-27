@@ -154,14 +154,8 @@ static func area(parent:Node3D,pos:Vector3,id:String,r:float,direction:Vector3)-
 	expire(fx,0.48 if id=="arc" else 0.66,Vector3(0.62,0.75,0.62),Vector3.ONE)
 	return fx
 
-static func projectile(parent:Node3D,id:String)->MeshInstance3D:
-	if projectile_cache.has(id):
-		var fx:=MeshInstance3D.new()
-		fx.mesh=projectile_cache[id].mesh
-		fx.material_override=projectile_cache[id].material
-		fx.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parent.add_child(fx)
-		return fx
+static func projectile_asset(id:String)->Dictionary:
+	if projectile_cache.has(id): return projectile_cache[id]
 	var s:=builder()
 	var c:Color=COLORS.get(id,Color("#f2b15d"))
 	var pale:=c.lightened(0.78)
@@ -194,9 +188,11 @@ static func projectile(parent:Node3D,id:String)->MeshInstance3D:
 		var radius:=lerpf(0.17,0.025,float(j)/5.0)
 		band(s,radius,radius*0.7,alpha(c,0.70-float(j)*0.085),0,TAU,12,z*0.10)
 		spark(s,Vector3(sin(j*2.4)*radius,0.04+j*0.02,z),Vector3(0,0,1),0.45+z*0.35,radius*0.7,c)
-	var fx:=mesh(parent,s,Vector3.ZERO,0.75 if id in ["stormglass","lance","kilnspite"] else 0.0)
-	projectile_cache[id]={"mesh":fx.mesh,"material":fx.material_override}
-	return fx
+	var material:=ShaderMaterial.new()
+	material.shader=LIGHT
+	material.set_shader_parameter("flicker",0.75 if id in ["stormglass","lance","kilnspite"] else 0.0)
+	projectile_cache[id]={"mesh":s.commit(),"material":material}
+	return projectile_cache[id]
 
 static func beam(parent:Node3D,a:Vector3,b:Vector3,id:="storm")->MeshInstance3D:
 	var s:=builder()

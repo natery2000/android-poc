@@ -43,6 +43,8 @@ func point_open(at:Vector3)->bool:
 
 func line_open(a:Vector3,b:Vector3)->bool:
 	if geometry.is_empty(): return DUNGEONS.line_open(tiles,a,b)
+	var cell:=DUNGEONS.tile_at(a)
+	if cell==DUNGEONS.tile_at(b) and interior_tiles.has(cell): return true
 	var count:=maxi(1,ceili(Vector2(a.x-b.x,a.z-b.z).length()/0.40))
 	for i in range(count+1):
 		if not point_open(a.lerp(b,float(i)/count)): return false
@@ -460,7 +462,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 	var floor:Color=Color(layout.biome.floor).lerp(Color("#343b3c"),0.25)
 	var accent:Color=Color(layout.biome.accent)
 	mats={
-		"earth":GEO.textured(floor.lerp(Color.WHITE,0.60),EARTH if layout.biome.id in ["fen","hideout"] else SLATE,1),
+		"earth":GEO.textured(floor.lerp(Color.WHITE,0.60),EARTH if layout.biome.id in ["fen","ravine","hideout"] else SLATE,1),
 		"stone":GEO.textured(stone.lerp(Color.WHITE,0.52),MASONRY,1),
 		"dark":GEO.textured(stone.lerp(Color.WHITE,0.20),MASONRY,1),
 		"edge":GEO.textured(stone.lerp(Color.WHITE,0.62),MASONRY,1),
@@ -526,7 +528,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 							var crossing:=float(line)*DUNGEONS.TILE+float(side)*1.17
 							# Low foreground walls retain collision but never obscure the hero.
 							var height:=0.48 if axis==0 and side==1 else (1.22 if axis==1 else 1.68)
-							if layout.biome.id in ["fen","frost"]: height*=0.70
+							if layout.biome.id in ["fen","frost","ravine"]: height*=0.70
 							if layout.biome.id=="keep" and height>1.0: height+=0.28
 							var pos:=Vector3(center_line,height/2,crossing) if axis==0 else Vector3(crossing,height/2,center_line)
 							var size:=Vector3(length+0.24,height,0.50) if axis==0 else Vector3(0.50,height,length+0.24)
@@ -649,7 +651,7 @@ func _build_polygon_floor(collision:StaticBody3D)->void:
 		var outward:=tangent.orthogonal()
 		if Geometry2D.is_point_in_polygon(mid+outward*0.18,geometry): outward=-outward
 		var height:=0.48 if outward.y>0.35 else (1.65 if outward.y<-0.35 else 1.18)
-		if layout.biome.id in ["fen","frost"]: height*=0.70
+		if layout.biome.id in ["fen","frost","ravine"]: height*=0.70
 		var p:=mid+outward*0.13
 		var angle:=atan2(-tangent.y,tangent.x)
 		_masonry_wall(Vector3(p.x,height/2,p.y),length+0.20,height,0.36,angle,false)
@@ -705,6 +707,10 @@ func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
 			width_range=Vector2(1.32,2.15);height_range=Vector2(0.72,1.18);coverage=0.97;turn=0.018
 		"forge":
 			width_range=Vector2(1.95,2.75);height_range=Vector2(0.72,0.99);coverage=0.88
+		"causeway":
+			width_range=Vector2(1.65,2.65);height_range=Vector2(0.75,1.15);coverage=0.93;turn=0.045
+		"ravine":
+			width_range=Vector2(0.85,1.72);height_range=Vector2(0.65,1.10);coverage=0.37;turn=0.23
 		"fen":
 			width_range=Vector2(0.65,1.22);height_range=Vector2(0.75,1.15);coverage=0.27;turn=0.30
 		"frost":
@@ -746,7 +752,7 @@ func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
 	add_child(surface)
 	# Terrain-specific weathering: irregular pooled water / ice rather than
 	# merely repainted masonry. Flat non-colliding rings around organic patches.
-	if biome in ["fen","frost"]:
+	if biome in ["fen","frost","ravine"]:
 		var puddle_mat:=GEO.material(Color("#344c40") if biome=="fen" else Color("#8ba1b2"),0,0.23)
 		puddle_mat.roughness=0.29 if biome=="fen" else 0.57
 		for room in layout.rooms:

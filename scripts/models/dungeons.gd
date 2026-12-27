@@ -19,6 +19,8 @@ const BIOMES:=[
 	{"id":"sanctuary","name":"The Broken Sanctuary","floor":"#6b6255","stone":"#65635b","accent":"#c3b395","enemy":"warden","boss":"cloister","styles":[0,2]},
 	{"id":"frost","name":"The Frostbitten Ruins","floor":"#607079","stone":"#47585b","accent":"#a1c6d4","enemy":"caster","boss":"forge","styles":[1,2]},
 	{"id":"keep","name":"The Ironhold Keep","floor":"#5c5b54","stone":"#555a59","accent":"#9d654c","enemy":"marksman","boss":"castellan","styles":[-1]},
+	{"id":"causeway","name":"The Saltbound Causeway","floor":"#777568","stone":"#62645d","accent":"#b3a98a","enemy":"marksman","boss":"castellan","styles":[3]},
+	{"id":"ravine","name":"The Mourning Ravine","floor":"#464d42","stone":"#484e42","accent":"#a9a782","enemy":"stalker","boss":"ossuary","styles":[4]},
 ]
 
 # Separate seed stream; unrelated art/layout RNG cannot alter league cadence.
@@ -41,7 +43,7 @@ static func map_theme(seed_value:int,expedition:int)->Dictionary:
 	var options:Array=biome.styles
 	var style:int=options[r.randi_range(0,options.size()-1)]
 	var label:="Fortified halls" if biome.id in ["keep","forge"] else "Cloister courts"
-	if style>=0: label=["Staggered ruins","Winding caverns","Splayed halls"][style]
+	if style>=0: label=["Staggered ruins","Winding caverns","Splayed halls","Linear causeway","Linear ravine"][style]
 	return {"biome":biome,"style":style,"layout_style":label}
 
 static func world_pos(tile:Vector2i)->Vector3:
@@ -197,6 +199,46 @@ static func _bake_geometry(rooms:Array,edges:Array,shapes:Dictionary,special:Arr
 	var normal:=(exit_pos-boss_pos).normalized().orthogonal()
 	for side in [-1.0,1.0]:
 		if Geometry2D.is_point_in_polygon(mid+normal*2.94*side,polygon): return {}
+	return _raster_geometry(rooms,sites,polygon,paths)
+
+# Two actual through-routes with a single connected contour, not a
+# rectangular room graph painted with a different biome.
+static func _bake_linear(rooms:Array,style:int,rng:RandomNumberGenerator)->Dictionary:
+	var sites:Dictionary={}
+	var paths:Dictionary={}
+	var spine:=PackedVector2Array()
+	var width:=PackedFloat32Array()
+	var shift:=rng.randf_range(-1.0,1.0)
+	var mirror:=1.0 if rng.randf()<0.5 else -1.0
+	for i in rooms.size():
+		var t:=0.86*float(i)/float(rooms.size()-2) if i<rooms.size()-1 else 1.0
+		var x:float=(27.0-54.0*t) if style==3 else (12.0-24.0*t+11.0*sin(t*TAU*1.15))
+		var site:=Vector2(x*mirror+shift,34.0-68.0*t)
+		sites[rooms[i]]=site
+		if i==0:
+			spine.append(site+Vector2(0,4.5));width.append(4.6)
+		else:
+			var prior:Vector2=sites[rooms[i-1]]
+			paths[_edge_key(rooms[i-1],rooms[i])]=PackedVector2Array([prior,site])
+			spine.append(prior.lerp(site,0.5))
+			width.append(2.35 if i==rooms.size()-1 else (5.1+0.6*sin(i*2.2) if style==3 else 4.9+0.9*sin(i*1.8)))
+		spine.append(site)
+		width.append(5.0 if i>=rooms.size()-2 else (6.4+0.65*sin(i*1.3) if style==3 else 5.9+1.25*sin(i*2.3)))
+		if i==rooms.size()-1:
+			spine.append(site+(site-Vector2(sites[rooms[i-1]])).normalized()*4.0);width.append(3.5)
+	var left:=PackedVector2Array()
+	var right:=PackedVector2Array()
+	for i in spine.size():
+		var tangent:=(spine[mini(i+1,spine.size()-1)]-spine[maxi(i-1,0)]).normalized()
+		var across:=tangent.orthogonal()*width[i]
+		left.append(spine[i]+across)
+		right.append(spine[i]-across)
+	right.reverse()
+	left.append_array(right)
+	if Geometry2D.triangulate_polygon(left).is_empty(): return {}
+	return _raster_geometry(rooms,sites,left,paths)
+
+static func _raster_geometry(rooms:Array,sites:Dictionary,polygon:PackedVector2Array,paths:Dictionary)->Dictionary:
 	var tiles:Dictionary={}
 	var interior:Dictionary={}
 	for x in range(-21,22):
@@ -231,32 +273,42 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int,force_ort
 	var risk:=route_def(route)
 	var style:int=theme.style
 	var curved:=not force_orthogonal and style>=0
+	var linear:=curved and style>=3
 	var rooms:Array[Vector2i]=[START_ROOM]
 	var edges:Array=[]
 	var exit_room:=Vector2i(0 if rng.randi_range(0,1)==0 else 4,0)
 	var boss_candidates:=neighbors(exit_room,curved)
 	var boss_room:Vector2i=boss_candidates[rng.randi_range(0,boss_candidates.size()-1)]
-	# Retain an empty starting chamber and guaranteed forward lane.
-	for step in [Vector2i(-1,0),Vector2i(1,0),Vector2i(0,-1)]:
-		rooms.append(START_ROOM+step)
-		edges.append([START_ROOM,START_ROOM+step])
-	var target:=12 if expedition==1 else rng.randi_range(15,20)-2
-	while rooms.size()<target or not rooms.any(func(room): return boss_room in neighbors(room,curved)):
-		var frontier:Array=[]
-		for room in rooms:
-			if room==START_ROOM: continue
-			for next in neighbors(room,curved):
-				if next not in rooms and next!=boss_room and next!=exit_room: frontier.append([room,next])
-		if frontier.is_empty(): break
-		var edge:Array=frontier[rng.randi_range(0,frontier.size()-1)]
-		rooms.append(edge[1]);edges.append(edge)
-	var distance:Dictionary={START_ROOM:0}
-	for edge in edges: distance[edge[1]]=int(distance[edge[0]])+1
 	var approach:=START_ROOM
-	var approach_distance:=-1
-	for room in rooms:
-		if boss_room in neighbors(room,curved) and int(distance[room])>approach_distance:
-			approach=room;approach_distance=int(distance[room])
+	if linear:
+		# Labels preserve the existing room/event graph contract; world sites
+		# follow the elongated physical contour instead of this label grid.
+		var sequence:Array[Vector2i]=[Vector2i(2,4),Vector2i(2,3),Vector2i(1,3),Vector2i(0,3),Vector2i(0,2),Vector2i(1,2),Vector2i(2,2),Vector2i(3,2),Vector2i(4,2),Vector2i(4,1),Vector2i(3,1),Vector2i(2,1),Vector2i(1,1),Vector2i(0,1),Vector2i(0,0),Vector2i(1,0)]
+		boss_room=sequence[-2];exit_room=sequence[-1]
+		rooms.assign(sequence.slice(0,-2))
+		for i in range(1,rooms.size()): edges.append([rooms[i-1],rooms[i]])
+		approach=rooms[-1]
+	else:
+		# Retain an empty starting chamber and guaranteed forward lane.
+		for step in [Vector2i(-1,0),Vector2i(1,0),Vector2i(0,-1)]:
+			rooms.append(START_ROOM+step)
+			edges.append([START_ROOM,START_ROOM+step])
+		var target:=12 if expedition==1 else rng.randi_range(15,20)-2
+		while rooms.size()<target or not rooms.any(func(room): return boss_room in neighbors(room,curved)):
+			var frontier:Array=[]
+			for room in rooms:
+				if room==START_ROOM: continue
+				for next in neighbors(room,curved):
+					if next not in rooms and next!=boss_room and next!=exit_room: frontier.append([room,next])
+			if frontier.is_empty(): break
+			var edge:Array=frontier[rng.randi_range(0,frontier.size()-1)]
+			rooms.append(edge[1]);edges.append(edge)
+		var distance:Dictionary={START_ROOM:0}
+		for edge in edges: distance[edge[1]]=int(distance[edge[0]])+1
+		var approach_distance:=-1
+		for room in rooms:
+			if boss_room in neighbors(room,curved) and int(distance[room])>approach_distance:
+				approach=room;approach_distance=int(distance[room])
 	var flags:=league_flags(seed_value,depth,expedition)
 	var trial_rooms:Array=rooms.filter(func(room): return room!=START_ROOM)
 	var fault_rooms:Array=[]
@@ -286,7 +338,7 @@ static func generate(seed_value:int,depth:int,expedition:int,route:int,force_ort
 	var interior:Dictionary={}
 	if curved:
 		for attempt in 12:
-			var baked:=_bake_geometry(rooms,edges,room_shapes,special,style,rng)
+			var baked:=_bake_linear(rooms,style,rng) if linear else _bake_geometry(rooms,edges,room_shapes,special,style,rng)
 			if baked.is_empty(): continue
 			sites=baked.sites;polygon=baked.polygon;paths=baked.paths;tiles=baked.tiles;interior=baked.interior
 			break

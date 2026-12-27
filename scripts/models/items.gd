@@ -318,6 +318,28 @@ static func kiln_craft(item:Dictionary,line:int,family:int,rng:RandomNumberGener
 	else: result.affixes.append(affix)
 	return rebuild(result)
 
+# Earned tier progression: preserve the affix identity and every other roll.
+# The existing random tier and modifier weights are deliberately unchanged.
+static func anneal_cost(item:Dictionary,line:int)->Dictionary:
+	if int(item.rarity) not in [1,2,3] or line<0 or line>=item.affixes.size(): return {}
+	var tier:=int(item.affixes[line].tier)
+	if tier>=max_tier(int(item.level)): return {}
+	return {"sigils":[2,5,10,20][tier-1],"shards":[3,6,12,24][tier-1],"tier":tier+1}
+
+static func anneal(item:Dictionary,line:int,rng:RandomNumberGenerator)->Dictionary:
+	var cost:=anneal_cost(item,line)
+	if cost.is_empty() or not valid(item): return {}
+	var result:=item.duplicate(true)
+	var affix:Dictionary=result.affixes[line]
+	var old:=roll_info(affix)
+	var span:=bounds(affix_by_id(affix.id),int(cost.tier))
+	affix.tier=cost.tier
+	if affix.stat in ["pierce_count","chain_count","skill_rank_bonus","projectile_count"]:
+		affix.value=float(rng.randi_range(roundi(span.x),roundi(span.y))) if old.fixed else float(roundi(lerpf(span.x,span.y,old.quality)))
+	else:
+		affix.value=snappedf(lerpf(span.x,span.y,old.quality),0.001)
+	return rebuild(result)
+
 static func format_stat(key:String,value:float)->String:
 	return STATS.label(key,value)
 

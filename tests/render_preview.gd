@@ -161,8 +161,8 @@ func _render() -> void:
 	scene._refresh_hud()
 	if scene.effects.is_empty() or not await _capture("res://build/preview-spells.png"): quit(1);return
 	Engine.time_scale=1.0
-	for projectile in scene.projectiles: projectile.node.queue_free()
 	scene.projectiles.clear()
+	scene._sync_projectile_batches()
 	# A real Gravefault clear reveals the next linked nest, not a random marker.
 	scene.set_physics_process(false)
 	for enemy in scene.enemies:

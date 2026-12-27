@@ -41,3 +41,17 @@ static func spend(wallet:Array,kind:int,ilvl:int)->bool:
 		wallet[kind][i]-=used
 		need-=used
 	return true
+
+# Exchange only at the same heat: surplus marks never bypass item level.
+static func exchange_heat(wallet:Array,source:int,ilvl:int)->int:
+	if source<0 or source>=3: return -1
+	for grade in range(required_heat(ilvl),3):
+		if int(wallet[source][grade])>=2: return grade
+	return -1
+
+static func exchange(wallet:Array,source:int,target:int,grade:int)->bool:
+	if source<0 or source>=3 or target<0 or target>=3 or source==target or grade<0 or grade>=3: return false
+	if int(wallet[source][grade])<2 or int(wallet[target][grade])>=1000000: return false
+	wallet[source][grade]-=2
+	wallet[target][grade]+=1
+	return true
