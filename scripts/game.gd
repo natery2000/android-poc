@@ -735,7 +735,7 @@ func _kill(enemy)->void:
 	_save()
 
 func _near_bell()->bool:
-	return not in_hideout and not in_arena and is_instance_valid(world) and world.layout.has("oath_pos") and _distance(hero.position,world.layout.oath_pos)<3.5
+	return not in_hideout and not in_arena and not oath_banked and is_instance_valid(world) and world.layout.has("oath_pos") and _distance(hero.position,world.layout.oath_pos)<4.0
 
 func _bell_safe()->bool:
 	if not _near_bell() or loom_active or fault_remaining>0 or fault_timer>0: return false
@@ -756,6 +756,7 @@ func _oath_action(action:String,index:int)->void:
 		"bank":
 			if hud.modal!="" or oath_stage<1 or oath_remaining>0 or oath_banked or not state.bank_oath(oath_stage): return
 			oath_banked=true
+			world.finish_event("oath")
 			hud.note("Oath banked — rewards in cache.")
 			_save()
 		"claim":
@@ -798,8 +799,28 @@ func _room_clear(at:Vector3)->bool:
 		if enemy.active and enemy.encounter=="normal" and _distance(enemy.position,at)<6.5: return false
 	return true
 
+func _near_loom()->bool:
+	return not in_hideout and not in_arena and is_instance_valid(world) and world.layout.has("loom_pos") and _distance(hero.position,world.layout.loom_pos)<=4.5
+
+# A pending bell payout and a living quarry can consume cache space while
+# traveling between events. Reserve only the actual outstanding rewards.
+func _loom_cache_space()->bool:
+	var pending:=0
+	if oath_stage>0 and not oath_banked: pending+=3
+	if is_instance_valid(hunt_quarry): pending+=1
+	return state.oath_cache.size()+pending<state.CACHE_CAPACITY
+
+func _loom_block_reason()->String:
+	if state.loom_claimed==state.expedition or loom_done: return "Loom secured"
+	if save_blocked: return "Save unavailable"
+	if state.expedition<=0: return "Enter a map"
+	if oath_remaining>0 or fault_remaining>0 or fault_timer>0: return "Finish the active encounter"
+	if not _loom_cache_space(): return "League cache full — claim rewards"
+	if not _room_clear(world.layout.loom_pos): return "Clear nearby enemies"
+	return ""
+
 func _loom_ready()->bool:
-	return not in_hideout and not in_arena and not loom_active and not loom_done and oath_remaining==0 and fault_remaining==0 and fault_timer==0 and world.layout.has("loom_pos") and state.loom_claimed!=state.expedition and state.oath_cache.size()<state.CACHE_CAPACITY-4 and _distance(hero.position,world.layout.loom_pos)<3.4 and _room_clear(world.layout.loom_pos)
+	return _near_loom() and not loom_active and not loom_done and _loom_block_reason().is_empty()
 
 func _start_loom(risky:bool)->void:
 	loom_active=true; loom_risk=risky; loom_timer=1.0; loom_progress=0.0; loom_wave=0; loom_remaining=0
@@ -832,7 +853,7 @@ func _update_loom(delta:float)->void:
 	# second pack. No idle tail or forced return to the loom after final kill.
 	var charge:=4.05 if loom_risk else 2.7
 	if loom_wave<2:
-		if _distance(hero.position,at)<3.5:
+		if _near_loom():
 			loom_progress=minf(0.45,loom_progress+delta*0.45/charge)
 		loom_timer=maxf(0.0,loom_timer-delta)
 		if loom_timer<=0 and (loom_wave==0 or (loom_remaining==0 and loom_progress>=0.45)):
@@ -956,7 +977,7 @@ func _update_oath(delta:float)->void:
 # appears after all three, at the most distant tracked site.
 func _update_hunt()->void:
 	if hunt_done or is_instance_valid(hunt_quarry) or world.layout.get("hunt_positions",[]).is_empty() or not state.can_hunt(): return
-	if oath_stage>0 and not oath_banked and state.oath_cache.size()>state.CACHE_CAPACITY-4: return
+	if state.oath_cache.size()+int(loom_active)+(3 if oath_stage>0 and not oath_banked else 0)>=state.CACHE_CAPACITY: return
 	var positions:Array=world.layout.hunt_positions
 	for i in positions.size():
 		if i in hunt_traces or _distance(hero.position,positions[i])>2.25: continue
@@ -1034,6 +1055,7 @@ func _kill_encounter(enemy)->void:
 				tonics=mini(3,tonics+1)
 				if oath_stage==3 and state.bank_oath(3):
 					oath_banked=true
+					world.finish_event("oath")
 					hud.note("Final Vow cleared — six seals and gear banked!")
 					_save()
 					if OS.is_debug_build(): print("GRAVENWAKE_OATH_AUTO_BANK")
@@ -1399,7 +1421,7 @@ func _refresh_hud() -> void:
 		var at:Vector3=world.layout.kiln_positions[family]
 		if kiln_remaining[family]>0: hud.map_kiln[family]=Vector2(at.x,at.z)
 	hud.hunt_info={"present":not world.layout.get("hunt_positions",[]).is_empty(),"traces":hunt_traces.size(),"quarry":is_instance_valid(hunt_quarry),"done":hunt_done}
-	hud.loom_info={"ready":_loom_ready(),"active":loom_active,"done":loom_done,"progress":loom_progress,"remaining":loom_remaining,"wave":loom_wave,"near":world.layout.has("loom_pos") and _distance(hero.position,world.layout.get("loom_pos",Vector3.INF))<3.5}
+	hud.loom_info={"ready":_loom_ready(),"active":loom_active,"done":loom_done,"progress":loom_progress,"remaining":loom_remaining,"wave":loom_wave,"near":_near_loom(),"blocked":_loom_block_reason() if _near_loom() and not loom_active else ""}
 	hud.fault_info={"present":not world.layout.get("fault_positions",[]).is_empty(),"stage":fault_stage,"remaining":fault_remaining,"done":fault_done}
 	hud.map_loom=Vector2(world.layout.loom_pos.x,world.layout.loom_pos.z) if world.layout.has("loom_pos") and not loom_done else Vector2(INF,INF)
 	var fault_positions:Array=world.layout.get("fault_positions",[])
@@ -1417,7 +1439,7 @@ func _refresh_hud() -> void:
 				var at:Vector3=world.layout.hunt_positions[i]
 				hud.map_hunt.append(Vector2(at.x,at.z))
 	hud.quarry_pos=Vector2(hunt_quarry.position.x,hunt_quarry.position.z) if is_instance_valid(hunt_quarry) else Vector2(INF,INF)
-	hud.map_oath=Vector2(world.layout.oath_pos.x,world.layout.oath_pos.z) if world.layout.has("oath_pos") else Vector2(INF,INF)
+	hud.map_oath=Vector2(world.layout.oath_pos.x,world.layout.oath_pos.z) if world.layout.has("oath_pos") and not oath_banked else Vector2(INF,INF)
 	var target=arena_boss if in_arena and is_instance_valid(arena_boss) else _nearest(8.5)
 	hud.target_name="" if target==null else target.label_name
 	hud.target_ratio=0.0 if target==null else target.hp/target.max_hp

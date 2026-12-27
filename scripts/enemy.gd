@@ -1,5 +1,6 @@
 extends CharacterBody3D
 const ART=preload("res://scripts/sculpt.gd")
+const IRON_MATERIAL=preload("res://art/iron.webp")
 const GEO = preload("res://scripts/geometry.gd")
 const CONDITIONS = preload("res://scripts/models/conditions.gd")
 const PINNACLE_LIFE_MULTIPLIER:=15.0
@@ -170,7 +171,7 @@ func _ready() -> void:
 	var body:=GEO.material(tint)
 	var dark:=GEO.material(Color("#302b2a"))
 	var bone:=GEO.material(Color("#a99b85"))
-	var iron:=GEO.material(Color("#68645d"),0,0.3)
+	var iron:=GEO.textured(Color("#c4bcaa"),IRON_MATERIAL,1.5,0.34);iron.roughness=0.62
 	var glow:=GEO.material(Color("#d97b49"),0.36)
 	if is_creature():
 		_build_creature(body,dark,bone)
@@ -178,7 +179,7 @@ func _ready() -> void:
 		# Ragged mail and fabric, narrow silhouettes, recessed eyes and real weapons.
 		GEO.profile_mesh(visual,[Vector2(0.32 if kind=="caster" else 0.26,0),Vector2(0.26,0.15),Vector2(0.23,0.32),Vector2(0.36 if kind=="brute" else 0.31,0.55),Vector2(0.21,0.73),Vector2(0,0.76)],body,Vector3(0,0.62,0),12,0.75)
 		GEO.box(visual,Vector3(0.48,0.10,0.43),dark,Vector3(0,0.67,0))
-		GEO.cylinder(visual,0.20,0.32,bone,Vector3(0,1.48,0),7,0.16)
+		GEO.profile_mesh(visual,[Vector2(0.12,0),Vector2(0.16,0.06),Vector2(0.21,0.19),Vector2(0.20,0.31),Vector2(0.13,0.39),Vector2(0.015,0.43)],bone,Vector3(0,1.28,0),20,0.88)
 		GEO.box(visual,Vector3(0.31,0.075,0.06),dark,Vector3(0,1.51,-0.193))
 		GEO.box(visual,Vector3(0.19,0.10,0.12),bone,Vector3(0,1.33,-0.09))
 		GEO.profile_mesh(visual,[Vector2(0.25,0),Vector2(0.24,0.17),Vector2(0.14,0.30),Vector2(0,0.36)],dark,Vector3(0,1.55,0.03),12,0.85)
@@ -186,10 +187,10 @@ func _ready() -> void:
 		for side in [-1.0,1.0]:
 			GEO.sphere(visual,0.032,glow,Vector3(side*0.086,1.51,-0.232))
 			GEO.cylinder(visual,0.10,0.62,dark,Vector3(side*0.16,0.34,0),7,0.13)
-			GEO.box(visual,Vector3(0.21,0.17,0.31),iron,Vector3(side*0.16,0.13,-0.04))
+			GEO.rounded_block(visual,Vector3(0.21,0.17,0.31),iron,Vector3(side*0.16,0.13,-0.04))
 			var arm:=GEO.cylinder(visual,0.095,0.58,body,Vector3(side*0.40,0.97,-0.02),6,0.14)
 			arm.rotation.z=side*0.21
-			GEO.box(visual,Vector3(0.20,0.14,0.30),iron,Vector3(side*0.33,1.23,0))
+			GEO.rounded_block(visual,Vector3(0.20,0.14,0.30),iron,Vector3(side*0.33,1.23,0))
 		for side in [-1.0,1.0]:
 			GEO.profile_mesh(visual,[Vector2(0.16,0),Vector2(0.22,0.09),Vector2(0.17,0.18),Vector2(0.045,0.26)],iron,Vector3(side*0.33,1.24,0),9,1.08)
 			for j in 2: GEO.box(visual,Vector3(0.16,0.047,0.25),bone,Vector3(side*0.39,0.90+j*0.10,0))
@@ -198,7 +199,7 @@ func _ready() -> void:
 			GEO.cylinder(visual,0.038,1.77,dark,Vector3(0.50,0.91,-0.08),7)
 			GEO.cylinder(visual,0.15,0.27,GEO.material(Color("#9f91b5"),0.65),Vector3(0.50,1.83,-0.08),5,0.02)
 		elif kind in ["guardian","warden","brute"]:
-			GEO.box(visual,Vector3(0.72,0.13,0.52),iron,Vector3(0,1.23,0.04))
+			GEO.rounded_block(visual,Vector3(0.72,0.13,0.52),iron,Vector3(0,1.23,0.04))
 			ART.blade(visual,Vector3(0.50,0.85,0),1.18,0.10,iron,bone)
 			GEO.box(visual,Vector3(0.36,0.09,0.08),iron,Vector3(0.50,0.85,0))
 			ART.shield(visual,Vector3(-0.46,0.89,-0.16),body,iron,1.14).rotation.y=0.20

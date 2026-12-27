@@ -204,3 +204,12 @@ No multiplayer, trading, campaign, audio or real mobile hardware benchmark yet. 
 - Android code 12, package and persistent certificate unchanged. GitHub Actions also prepares a separate non-debug signed Google Play AAB, validates bundle manifest and native ELF alignment, and assembles a listing kit. No Play upload or publication. Account details, privacy URL and disclosures need owner review. Test actual low-end phone performance before release.
 
 Source textures/key art created specifically for this game. Audio samples generated from tools/render_audio.py (no external recordings); source media in art/ are game assets, not compiled application binaries.
+
+## 1.2.1 — Interaction and presentation hotfix
+
+- Loom: a wider consistent charge/interaction radius, nearby action priority, real cache capacity reservation and explicit blockers.
+- Banked Oath Bell: remove model, map marker and interaction (manual bank or third vow).
+- Hideout: one bottom Waygate control instead of duplicate header button.
+- Passives: real miniature graph, direct talent focus; stat values visible on large selectable cards, stable IDs and allocations.
+- Presentation: smoothed curved profile meshes, beveled stacked masonry, cohesive slate floor dressing and shared micro-normal materials. Original source-authored geometry remains stylized; actual low-end phone performance needs field testing.
+- Android version code 13 (same package, signing identity and save schema). Google Play bundle build only, no publication.

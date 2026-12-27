@@ -28,7 +28,7 @@ func _ready()->void:
 	collision.shape=capsule;collision.position.y=0.83;add_child(collision)
 	visual=Node3D.new();add_child(visual)
 	torso=Node3D.new();visual.add_child(torso)
-	var steel:=GEO.textured(Color("#d0d0c6"),IRON,1.2,0.52); steel.roughness=0.56
+	var steel:=GEO.textured(Color("#e0ded4"),IRON,1.2,0.36); steel.roughness=0.48
 	var edge:=GEO.material(Color("#9a978a"),0,0.48);edge.roughness=0.43
 	var mail:=GEO.textured(Color("#77766e"),IRON,3.8,0.18)
 	var leather:=GEO.material(Color("#382b20"));var tan:=GEO.material(Color("#70513a"))
@@ -43,7 +43,7 @@ func _ready()->void:
 		GEO.profile_mesh(torso,[Vector2(0.28+0.015*i,0),Vector2(0.31+0.012*i,0.05),Vector2(0.30+0.01*i,0.13)],steel,Vector3(0,0.78+i*0.073,0),18,0.79)
 	# Split faulds and buckled padded belt.
 	GEO.profile_mesh(torso,[Vector2(0.295,0),Vector2(0.315,0.10),Vector2(0.30,0.14)],leather,Vector3(0,0.77,0),22,0.77)
-	GEO.box(torso,Vector3(0.16,0.12,0.04),bronze,Vector3(0,0.82,-0.247))
+	GEO.rounded_block(torso,Vector3(0.16,0.12,0.04),bronze,Vector3(0,0.82,-0.247))
 	GEO.box(torso,Vector3(0.09,0.065,0.06),liner,Vector3(0,0.82,-0.273))
 	for side in [-1.0,1.0]:
 		var fauld:=GEO.profile_mesh(torso,[Vector2(0.17,0),Vector2(0.21,0.09),Vector2(0.18,0.37)],steel,Vector3(side*0.19,0.46,0.00),16,1.23)
@@ -54,7 +54,7 @@ func _ready()->void:
 		GEO.sphere(torso,0.045,bronze,Vector3(side*0.27,1.48,-0.17))
 	# High gorget, bascinet with distinctive pointed visor and fine rivets.
 	GEO.profile_mesh(torso,[Vector2(0.20,0),Vector2(0.22,0.075),Vector2(0.17,0.18)],edge,Vector3(0,1.46,0),24,0.92)
-	GEO.profile_mesh(torso,[Vector2(0.17,0),Vector2(0.215,0.065),Vector2(0.223,0.23),Vector2(0.195,0.37),Vector2(0.08,0.49),Vector2(0.014,0.53)],steel,Vector3(0,1.56,0),24,0.94)
+	GEO.profile_mesh(torso,[Vector2(0.17,0),Vector2(0.215,0.065),Vector2(0.226,0.20),Vector2(0.218,0.29),Vector2(0.180,0.39),Vector2(0.125,0.47),Vector2(0.058,0.51),Vector2(0.006,0.53)],steel,Vector3(0,1.56,0),36,0.94)
 	GEO.profile_mesh(torso,[Vector2(0.20,0),Vector2(0.234,0.05),Vector2(0.224,0.125)],edge,Vector3(0,1.65,0),24,1.05)
 	GEO.box(torso,Vector3(0.34,0.032,0.042),liner,Vector3(0,1.79,-0.223))
 	var visor:=GEO.profile_mesh(torso,[Vector2(0.075,0),Vector2(0.205,0.13),Vector2(0.165,0.29)],steel,Vector3(0,1.55,-0.09),18,0.9)
@@ -72,7 +72,7 @@ func _ready()->void:
 		GEO.profile_mesh(arm,[Vector2(0.103,0),Vector2(0.135,0.13),Vector2(0.105,0.28)],steel,Vector3(side*0.10,-0.58,-0.015),18,0.9)
 		GEO.sphere(arm,0.12,mail,Vector3(side*0.09,-0.32,0))
 		GEO.sphere(arm,0.088,leather,Vector3(side*0.11,-0.62,-0.03))
-		for i in 3: GEO.box(arm,Vector3(0.16,0.025,0.12),edge,Vector3(side*0.11,-0.58-i*0.032,-0.05))
+		for i in 3: GEO.rounded_block(arm,Vector3(0.16,0.025,0.12),edge,Vector3(side*0.11,-0.58-i*0.032,-0.05))
 		var leg:=Node3D.new();leg.position=Vector3(side*0.15,0.68,0);visual.add_child(leg);legs.append(leg)
 		GEO.profile_mesh(leg,[Vector2(0.10,0),Vector2(0.14,0.09),Vector2(0.145,0.29),Vector2(0.13,0.39)],steel,Vector3(0,-0.38,0),18,0.88)
 		var shin:=Node3D.new();leg.add_child(shin);shin.position=Vector3(0,-0.37,0);shins.append(shin)
@@ -80,7 +80,7 @@ func _ready()->void:
 		GEO.profile_mesh(shin,[Vector2(0.085,0),Vector2(0.106,0.10),Vector2(0.115,0.25),Vector2(0.12,0.34)],steel,Vector3(0,-0.32,0),18,0.89)
 		GEO.box(shin,Vector3(0.025,0.28,0.035),edge,Vector3(0,-0.17,-0.108))
 		GEO.profile_mesh(shin,[Vector2(0.13,0),Vector2(0.137,0.06),Vector2(0.09,0.15)],leather,Vector3(0,-0.32,-0.063),18,1.6)
-		for i in 4: GEO.box(shin,Vector3(0.205,0.032,0.06),edge,Vector3(0,-0.27,-0.21+i*0.045))
+		for i in 4: GEO.rounded_block(shin,Vector3(0.205,0.032,0.06),edge,Vector3(0,-0.27,-0.21+i*0.045))
 		GEO.batch_visuals(arm);GEO.batch_visuals(leg);GEO.batch_visuals(shin)
 	arms[0].rotation.z=-0.12;arms[1].rotation.z=0.12
 	# A real cloth silhouette composed of draped facets, separately posed.

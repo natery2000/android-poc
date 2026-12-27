@@ -309,9 +309,15 @@ func _press(point:Vector2,index:int)->bool:
 						compare_report.clear();compare_page=0
 						if action in ["equip","salvage"]: selection=-1
 				"talent_select": talent_sel=str(t.value)
+				"talent_focus":
+					talent_sel=str(t.value)
+					talent_group=TALENTS.find(talent_sel).group
 				"talent_group":
 					talent_group=str(t.value)
-					if TALENTS.find(talent_sel).group not in [talent_group,"core"] and talent_group!="all": talent_sel="origin"
+					if talent_group!="all" and TALENTS.find(talent_sel).group!=talent_group:
+						var nodes:Array=TALENTS.NODES.filter(func(n):return n.group==talent_group)
+						var available:Array=nodes.filter(func(n):return TALENTS.can_allocate(n.id,state.allocated,1))
+						talent_sel=available[0].id if not available.is_empty() else nodes[0].id
 				"talent":talent_requested.emit(str(t.value))
 				"refund":talent_refund_requested.emit(str(t.value))
 				"skill_slot":skill_slot=int(t.value)
@@ -410,7 +416,7 @@ func _draw()->void:
 	_center_text(objective,Vector2(w/2,64),12,TEAL if gate_open or in_hideout else MUTED)
 	_button(Rect2(330,18,85,42),"MENU","menu")
 	_button(Rect2(421,18,83,42),"LEAGUES","oath")
-	_button(Rect2(w-502,18,156,42),"WAYGATE" if in_hideout else "HOME","maps" if in_hideout else "home")
+	if not in_hideout: _button(Rect2(w-502,18,156,42),"HOME","home")
 	_button(Rect2(w-335,18,100,42),"SKILLS","skills")
 	_button(Rect2(w-228,18,100,42),"GEAR  "+str(state.inventory.size()),"bag")
 	_button(Rect2(w-121,18,103,42),"TALENTS "+str(state.points),"talents")
@@ -522,20 +528,24 @@ func _draw_context(w:float,h:float)->void:
 		if warning>0:
 			_panel(Rect2(w/2-168,h-154,336,55))
 			_center_text("VOW %d ARRIVES IN %.1fs" % [stage,warning],Vector2(w/2,h-120),20,GOLD)
-		elif stage==0 and info.get("near",false):
+		elif loom_info.get("near",false) and not loom_info.get("active",false) and not loom_info.get("done",false):
+			if loom_info.get("ready",false):
+				_button(Rect2(w/2-202,h-118,196,62),"WEAVE  /  1 THREAD","oath_action","loom_normal")
+				_button(Rect2(w/2+6,h-118,196,62),"OVERCHARGE  /  2","oath_action","loom_risk")
+			else:
+				_panel(Rect2(w/2-204,h-116,408,53))
+				_center_text(str(loom_info.get("blocked","Loom unavailable")),Vector2(w/2,h-82),15,MUTED)
+		elif stage==0 and info.get("near",false) and not info.get("banked",false) and not loom_info.get("active",false):
 			var ready:bool=info.get("safe",false) and info.get("save_ok",false) and state.can_begin_oath()
 			if ready: _button(Rect2(w/2-128,h-118,256,62),"RING OATH BELL","oath_action","start")
 			else:
 				_panel(Rect2(w/2-143,h-112,286,48))
 				var msg:="BELL SPENT" if state.oath_attempted==state.expedition else ("CLEAR NEARBY FOES" if not info.get("safe",false) else "CACHE NEEDS SPACE")
 				_center_text(msg,Vector2(w/2,h-82),15,MUTED)
-		elif stage>0 and remaining==0 and not info.get("banked",false) and not loom_info.get("ready",false) and not loom_info.get("active",false):
+		elif stage>0 and remaining==0 and not info.get("banked",false) and not loom_info.get("active",false):
 			_button(Rect2(w/2-208,h-118,200,62),"BANK %d SEALS" % state.OATH_SEALS[stage-1],"oath_action","bank")
 			_button(Rect2(w/2+8,h-118,200,62),"NEXT VOW","oath_action","escalate",stage<3 and info.get("safe",false))
 			_center_text("Bank now or risk the reward on another vow.",Vector2(w/2,h-129),13,GOLD)
-		if loom_info.get("ready",false) and warning<=0 and not (stage==0 and info.get("near",false)):
-			_button(Rect2(w/2-200,h-118,194,62),"WEAVE  /  1 THREAD","oath_action","loom_normal")
-			_button(Rect2(w/2+6,h-118,194,62),"OVERCHARGE  /  2","oath_action","loom_risk")
 	if can_teleport_end and not near_portal:
 		_button(Rect2(w/2-139,h-190,278,52),"TELEPORT TO END","teleport_end")
 	if near_portal and gate_open:
@@ -956,84 +966,110 @@ func _draw_exalt_confirm()->void:
 	_button(Rect2(x-260,435,240,55),"CANCEL","close")
 	_button(Rect2(x+20,435,240,55),"INSCRIBE","exalt_confirm",null,in_hideout and state.can_exalt(exalt_target))
 
+# All disciplines use one real graph; the overview is a miniature of every
+# connected node, not a second decorative tree. Selecting a miniature jumps
+# to that exact talent. Focus view exposes the modifiers without extra taps.
 func _draw_talents()->void:
-	var r:=_modal_background("DISCIPLINES    %d POINTS" % state.points)
-	var groups:=["all","iron","veil","trail","elements","weave","occult"]
-	var colors:Dictionary={"core":GOLD,"iron":Color("#c58b63"),"veil":Color("#a6bcde"),"trail":Color("#b0c998"),"elements":Color("#cf9d8d"),"weave":Color("#92c3e0"),"occult":Color("#c6a3df")}
-	for i in groups.size():
-		var group:String=groups[i]
-		var rect:=Rect2(r.position.x+28+i*108,r.position.y+65,101,36)
-		_button(rect,"TREE" if group=="all" else group.to_upper(),"talent_group",group)
+	var r:=_modal_background("PASSIVES     %d POINTS" % state.points)
+	var groups:=["iron","veil","trail","elements","weave","occult"]
+	var titles:Dictionary={"iron":"Martial","veil":"Caster","trail":"Mobility","elements":"Elements","weave":"Projectiles","occult":"Occult"}
+	var colors:Dictionary={"core":GOLD,"iron":Color("#d3a17a"),"veil":Color("#a6bcde"),"trail":Color("#b0c998"),"elements":Color("#e2a992"),"weave":Color("#92c3e0"),"occult":Color("#d2b2e7")}
+	var tab_width:=(r.size.x-52.0)/8.0
+	var tabs:=["all"]+groups
+	for i in tabs.size():
+		var group:String=tabs[i]
+		var rect:=Rect2(r.position.x+24+i*tab_width,r.position.y+65,tab_width-5,41)
+		_button(rect,"OVERVIEW" if group=="all" else titles[group].to_upper(),"talent_group",group)
 		if talent_group==group: draw_rect(rect,GOLD,false,2)
-	var center:=r.get_center().x
-	var origin:=Vector2(center,r.position.y+136)
-	var coords:Dictionary={"origin":origin}
+	_button(Rect2(r.position.x+24+7*tab_width,r.position.y+65,tab_width-5,41),"RESOLVE","talent_select","origin")
+	var bottom:=r.end.y-83
 	if talent_group=="all":
-		var hub:=Vector2(center,r.position.y+327)
-		draw_arc(hub,124,0,TAU,90,Color("#52483a"),1.5,true)
-		draw_arc(hub,156,0,TAU,90,Color("#3f3830"),1,true)
-		coords.origin=hub
-		for i in range(1,groups.size()):
+		# A compact, accurate graph of all six disciplines. Each panel is also
+		# a large touch target; each tiny node can be inspected directly.
+		var panel_w:=(r.size.x-66.0)/3.0
+		var panel_h:=(bottom-(r.position.y+116)-10.0)/2.0
+		for i in groups.size():
 			var group:String=groups[i]
-			var angle:=TAU*float(i-1)/6.0-PI/2
-			var p:=hub+Vector2(cos(angle)*350,sin(angle)*148)
-			var nodes:Array=TALENTS.NODES.filter(func(n): return n.group==group)
-			var owned:int=nodes.filter(func(n): return n.id in state.allocated).size()
-			var c:Color=colors[group]
-			draw_line(hub,p,c.darkened(0.55),3,true)
-			for j in 3:
-				var branch:=p+Vector2((j-1)*57,0)
-				draw_line(p,branch,c.darkened(0.44),2,true)
-				draw_circle(branch,8,c.darkened(0.42))
-				draw_arc(branch,9,0,TAU,20,c,1.2,true)
-			draw_circle(p,38,Color("#202123"))
-			draw_arc(p,37,0,TAU,48,c,2,true)
-			draw_arc(p,43,-PI/2,-PI/2+TAU*float(owned)/nodes.size(),32,GOLD,3,true)
-			_center_text(group.to_upper(),p+Vector2(0,5),14,c)
-			_center_text("%d/%d" % [owned,nodes.size()],p+Vector2(0,59),14,MUTED)
-			ui_targets.append({"rect":Rect2(p-Vector2(79,47),Vector2(158,90)),"action":"talent_group","value":group})
+			var area:=Rect2(r.position.x+23+(i%3)*(panel_w+10),r.position.y+116+floori(float(i)/3)*(panel_h+10),panel_w,panel_h)
+			_panel(area)
+			var hue:Color=colors[group]
+			var nodes:Array=TALENTS.NODES.filter(func(n):return n.group==group)
+			var owned:int=nodes.filter(func(n):return n.id in state.allocated).size()
+			_text(titles[group],area.position+Vector2(11,19),15,hue)
+			_text("%d/%d" % [owned,nodes.size()],Vector2(area.end.x-56,area.position.y+19),13,MUTED)
+			var positions:Dictionary={}
+			for node in nodes:
+				var lane:int=int(node.col)%3
+				positions[node.id]=Vector2(area.position.x+(lane+0.5)*panel_w/3,area.position.y+32+(float(node.row)-1.0)*(panel_h-45)/8)
+			for node in nodes:
+				var p:Vector2=positions[node.id]
+				for req in node.requires+node.any:
+					if positions.has(req):
+						draw_line(positions[req],p,GOLD if node.id in state.allocated and req in state.allocated else Color("#514c42"),1.6,true)
+			for node in nodes:
+				var p:Vector2=positions[node.id]
+				var allocated:bool=node.id in state.allocated
+				var available:bool=TALENTS.can_allocate(node.id,state.allocated,1)
+				var tone:Color=GOLD if allocated else (hue if available else Color("#6a6760"))
+				draw_circle(p,6.0 if node.major else 4.0,tone.darkened(0.42))
+				draw_arc(p,6.0 if node.major else 4.0,0,TAU,14,tone,1.2,true)
+				if allocated: draw_circle(p,2.4,GOLD)
+				if node.id==talent_sel: draw_arc(p,9,0,TAU,20,TEAL,2,true)
+				ui_targets.append({"rect":Rect2(p-Vector2(14,8),Vector2(28,16)),"action":"talent_focus","value":node.id})
+			# The full card always opens a discipline.
+			ui_targets.append({"rect":area,"action":"talent_group","value":group})
 	else:
-		var base_col:float=float({"iron":1,"veil":4,"trail":7,"elements":10,"weave":13,"occult":16}[talent_group])
-		for node in TALENTS.NODES:
-			if node.group==talent_group: coords[node.id]=Vector2(center+(float(node.col)-base_col)*285-69,origin.y+35+float(node.row)*44)
-		for node in TALENTS.NODES:
-			if not coords.has(node.id): continue
+		var nodes:Array=TALENTS.NODES.filter(func(n):return n.group==talent_group)
+		var hue:Color=colors[talent_group]
+		var card_w:=(r.size.x-88.0)/3.0
+		var coords:Dictionary={}
+		var top:=r.position.y+184
+		var row_h:=(bottom-top-18)/7.0
+		var x0:=r.position.x+24
+		for i in 3:
+			var x:=x0+i*(card_w+20)
+			_text(str(TALENTS.GROUPS[talent_group][i]).to_upper(),Vector2(x+34,top-30),15,hue)
+			# The three roots link back to the common Resolve node.
+			draw_line(Vector2(x+16,top-21),Vector2(x+16,top),GOLD if "origin" in state.allocated else BORDER,2,true)
+		for node in nodes:
+			var lane:int=int(node.col)%3
+			coords[node.id]=Vector2(x0+lane*(card_w+20)+16,top+(float(node.row)-1.0)*row_h)
+		for node in nodes:
+			var p:Vector2=coords[node.id]
 			for req in node.requires+node.any:
 				if not coords.has(req): continue
+				var q:Vector2=coords[req]
 				var both:bool=node.id in state.allocated and req in state.allocated
-				var color:Color=GOLD if both else Color("#61554a")
-				draw_line(coords[req],coords[node.id],color,3 if both else 1.5,true)
-		for i in 3:
-			var x:=center+(i-1)*285
-			_center_text(str(TALENTS.GROUPS[talent_group][i]).to_upper(),Vector2(x,origin.y+43),14,colors[talent_group])
-	for node in TALENTS.NODES:
-		if not coords.has(node.id): continue
-		var p:Vector2=coords[node.id]
-		var owned:bool=node.id in state.allocated
-		var available:bool=TALENTS.can_allocate(node.id,state.allocated,state.points)
-		var hue:Color=colors[node.group]
-		var radius:=18.0 if node.major or node.id=="origin" else 14.0
-		var color:=GOLD if owned else (hue if available else Color("#66615c"))
-		draw_circle(p,radius+3,Color("#141415"))
-		draw_circle(p,radius,color.darkened(0.60))
-		draw_arc(p,radius,0,TAU,32,color,2.4 if node.major or owned else 1.5,true)
-		if node.major:
-			draw_colored_polygon(PackedVector2Array([p+Vector2(0,-9),p+Vector2(7,0),p+Vector2(0,9),p+Vector2(-7,0)]),color)
-		elif node.id=="origin": draw_circle(p,6,GOLD)
-		else: draw_circle(p,4,color)
-		if talent_sel==node.id: draw_arc(p,radius+5,0,TAU,36,TEAL,2.0,true)
-		if node.id!="origin":
-			_fit_text(node.name,p+Vector2(25,5),15,206,INK if owned or available else MUTED)
-		else: _center_text("RESOLVE",p+Vector2(0,37),12,GOLD)
-		var rect:=Rect2(p-Vector2(23,20),Vector2(240 if node.id!="origin" else 46,41))
-		ui_targets.append({"rect":rect,"action":"talent_select","value":node.id})
+				var tone:Color=GOLD if both else (hue.darkened(0.10) if node.id==talent_sel or req==talent_sel else Color("#544b40"))
+				if absf(q.x-p.x)<1: draw_line(q,p,tone,3 if both else 1.6,true)
+				else:
+					# Route lateral prerequisite through the gutter between rows.
+					var mid_y:=(p.y+q.y)*0.5
+					draw_polyline(PackedVector2Array([q,Vector2(q.x,mid_y),Vector2(p.x,mid_y),p]),tone,2.5 if both else 1.5,true)
+		for node in nodes:
+			var p:Vector2=coords[node.id]
+			var allocated:bool=node.id in state.allocated
+			var available:bool=TALENTS.can_allocate(node.id,state.allocated,1)
+			var tone:Color=GOLD if allocated else (hue if available else Color("#77726a"))
+			var card:=Rect2(p-Vector2(15,20),Vector2(card_w,40))
+			draw_rect(card,Color("#302b20") if allocated else (Color("#202923") if available else Color("#1b1e1f")))
+			if node.id==talent_sel: draw_rect(card,TEAL,false,2)
+			elif available: draw_rect(card,tone.darkened(0.38),false,1)
+			draw_circle(p,11,tone.darkened(0.6))
+			draw_arc(p,11,0,TAU,26,tone,2 if allocated or node.major else 1.2,true)
+			if node.major:
+				draw_colored_polygon(PackedVector2Array([p+Vector2(0,-6),p+Vector2(5,0),p+Vector2(0,6),p+Vector2(-5,0)]),tone)
+			else: draw_circle(p,4,tone)
+			_fit_text(node.name,p+Vector2(22,-3),16,card_w-46,INK if available or allocated else MUTED)
+			_fit_text(node.desc,p+Vector2(22,13),12,card_w-46,tone if available or allocated else MUTED)
+			ui_targets.append({"rect":card,"action":"talent_select","value":node.id})
 	var selected:=TALENTS.find(talent_sel)
 	if selected.is_empty(): selected=TALENTS.find("origin")
 	var y:=r.end.y-76
 	_panel(Rect2(r.position.x+22,y-5,r.size.x-44,69))
 	var x:=r.position.x+40
-	_fit_text(selected.name+"  ·  "+selected.desc,Vector2(x,y+19),16,r.size.x-414,GOLD)
-	var status:="Allocated" if selected.id in state.allocated else ("Available" if TALENTS.can_allocate(selected.id,state.allocated,state.points) else ("Need a point" if TALENTS.can_allocate(selected.id,state.allocated,1) else "Requires connected talent"))
+	_fit_text(selected.name+"  ·  "+selected.desc,Vector2(x,y+19),17,r.size.x-414,GOLD)
+	var status:="Allocated" if selected.id in state.allocated else ("Available" if TALENTS.can_allocate(selected.id,state.allocated,state.points) else ("Need a point" if TALENTS.can_allocate(selected.id,state.allocated,1) else "Requires"))
 	var missing:Array[String]=[]
 	for req in selected.requires:
 		if req not in state.allocated: missing.append(TALENTS.find(req).name)
@@ -1042,7 +1078,7 @@ func _draw_talents()->void:
 		for req in selected.any: options.append(TALENTS.find(req).name)
 		missing.append(" or ".join(options))
 	if not missing.is_empty(): status+=": "+", ".join(missing)
-	_fit_text(status,Vector2(x,y+42),13,r.size.x-414,TEAL if selected.id in state.allocated or TALENTS.can_allocate(selected.id,state.allocated,state.points) else MUTED)
+	_fit_text(status,Vector2(x,y+42),15,r.size.x-414,TEAL if selected.id in state.allocated or TALENTS.can_allocate(selected.id,state.allocated,state.points) else MUTED)
 	_button(Rect2(r.end.x-342,y+11,154,42),"REFUND 1D","refund",selected.id,state.dust>=1 and TALENTS.can_refund(selected.id,state.allocated))
 	_button(Rect2(r.end.x-176,y+11,154,42),"ALLOCATE","talent",selected.id,TALENTS.can_allocate(selected.id,state.allocated,state.points))
 

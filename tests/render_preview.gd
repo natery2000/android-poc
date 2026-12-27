@@ -19,6 +19,10 @@ func _render() -> void:
 		printerr("Game render failed")
 		quit(1)
 		return
+	var waygate_buttons:=scene.hud.ui_targets.filter(func(t):return t.action=="maps")
+	if waygate_buttons.size()!=1:
+		printerr("Hideout must expose exactly one Waygate button")
+		quit(1);return
 	# Seeded representative example for the desktop UI layout, not player loot.
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=61071
@@ -96,8 +100,14 @@ func _render() -> void:
 	if not await _capture("res://build/preview-talents.png"):
 		quit(1)
 		return
-	scene.hud.talent_group="weave"
-	scene.hud.talent_sel="windborne"
+	var tree_tapped:=false
+	for target in scene.hud.ui_targets.duplicate():
+		if target.action=="talent_focus" and target.value=="windborne":
+			scene.hud._press(target.rect.get_center(),0)
+			tree_tapped=true;break
+	if not tree_tapped or scene.hud.talent_group!="weave" or scene.hud.talent_sel!="windborne":
+		printerr("Overview failed to focus actual talent")
+		quit(1);return
 	if not await _capture("res://build/preview-talent-branch.png"):
 		quit(1)
 		return
@@ -290,8 +300,17 @@ func _render() -> void:
 		quit(1)
 		return
 	scene.set_physics_process(false)
-	scene._oath_action("loom_normal",-1)
-	if not scene.loom_active:
+	# Exercise the real rendered touch target; direct model calls would miss
+	# the original invisible interaction bug.
+	var loom_tapped:=false
+	for target in scene.hud.ui_targets.duplicate():
+		if target.action=="oath_action" and target.value=="loom_normal":
+			scene.hud._press(target.rect.get_center(),0)
+			loom_tapped=true
+			break
+	if not loom_tapped or not scene.loom_active:
+		printerr("Loom's rendered mobile interaction is missing")
+
 		quit(1)
 		return
 	scene._update_loom(1.01)

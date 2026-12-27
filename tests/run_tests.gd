@@ -900,6 +900,8 @@ func _run()->void:
 	check(scene.oath_banked and scene.state.oath_seals==6 and scene.state.oath_cache.size()==3,"final Vow auto-banks seals and gear without further input")
 	scene._oath_action("bank",-1)
 	check(scene.state.oath_seals==6,"cannot duplicate automatic bank")
+	scene._refresh_hud()
+	check(not scene.world.oath_marker.visible and not is_finite(scene.hud.map_oath.x) and not scene._near_bell(),"completed bell disappears from world, minimap and interaction")
 
 	for at in scene.world.layout.hunt_positions:
 		for e in scene.enemies.duplicate():
@@ -917,6 +919,17 @@ func _run()->void:
 	scene.hero.position=scene.world.layout.loom_pos
 	for e in scene.enemies.duplicate():
 		if e.encounter=="normal" and scene._distance(e.position,scene.hero.position)<6.5: scene._kill(e)
+	# The cache needs just one free slot, not a hidden five-slot threshold.
+	var cached_rewards:Array=scene.state.oath_cache.duplicate(true)
+	while scene.state.oath_cache.size()<scene.state.CACHE_CAPACITY-1:
+		scene.state.oath_cache.append(cached_rewards[0].duplicate(true))
+	check(scene._loom_ready(),"Loom remains interactable with one free cache slot")
+	scene.state.oath_cache.append(cached_rewards[0].duplicate(true))
+	check(not scene._loom_ready() and scene._loom_block_reason().contains("cache full"),"full cache blocks with a specific explanation")
+	scene.state.oath_cache.assign(cached_rewards)
+	scene.hero.position=scene.world.layout.loom_pos+Vector3(3.9,0,0)
+	check(scene._loom_ready(),"wider approach radius is interactable")
+	scene.hero.position=scene.world.layout.loom_pos
 	scene._oath_action("loom_risk",-1)
 	check(scene.loom_active and not scene._can_teleport_end(),"Loom starts after local clear and blocks shortcut")
 	scene._update_loom(1.1)

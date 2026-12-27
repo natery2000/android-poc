@@ -530,21 +530,7 @@ func _render_dungeon(seed_value:int,depth:int,expedition:int)->void:
 							if layout.biome.id=="keep" and height>1.0: height+=0.28
 							var pos:=Vector3(center_line,height/2,crossing) if axis==0 else Vector3(crossing,height/2,center_line)
 							var size:=Vector3(length+0.24,height,0.50) if axis==0 else Vector3(0.50,height,length+0.24)
-							GEO.box(self,size,mats.stone,pos)
-							var cap:=Vector3(size.x+0.08,0.13,size.z+0.10)
-							for course in range(1,ceili(height/0.42)):
-								var seam:=Vector3(size.x+0.016,0.027,size.z+0.025)
-								GEO.box(self,seam,mats.dark,pos+Vector3(0,-height/2+course*0.42,0)).cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-							GEO.box(self,cap,mats.edge,pos+Vector3(0,height/2+0.05,0))
-							# Long walls no longer look like single unbroken bars.
-							for j in range(1,int(along-start)+1):
-								var at:=pos+(Vector3((j-(along-start)*0.5-0.5)*2.0,0,0) if axis==0 else Vector3(0,0,(j-(along-start)*0.5-0.5)*2.0))
-								var seam_size:=Vector3(0.075,height*0.84,0.55) if axis==0 else Vector3(0.55,height*0.84,0.075)
-								GEO.box(self,seam_size,mats.dark,at)
-								if j%3==1 and height>1: GEO.box(self,Vector3(0.69,height*1.13,0.74),mats.dark,at+Vector3(0,0.08,0))
-								if layout.biome.id=="keep" and height>1.0:
-									var merlon:=Vector3(0.94,0.49,0.58) if axis==0 else Vector3(0.58,0.49,0.94)
-									GEO.box(self,merlon,mats.stone,at+Vector3(0,height*0.5+0.29,0))
+							_masonry_wall(pos,length+0.24,height,0.50,0.0 if axis==0 else PI/2,layout.biome.id=="keep")
 							_collider(collision,Vector3(size.x,2.3,size.z),Vector3(pos.x,1.15,pos.z))
 							start=-100
 	_dress_floor(rng,floor)
@@ -666,17 +652,39 @@ func _build_polygon_floor(collision:StaticBody3D)->void:
 		if layout.biome.id in ["fen","frost"]: height*=0.70
 		var p:=mid+outward*0.13
 		var angle:=atan2(-tangent.y,tangent.x)
-		var wall:=GEO.box(self,Vector3(length+0.20,height,0.36),mats.stone,Vector3(p.x,height/2,p.y))
-		wall.rotation.y=angle
-		var cap:=GEO.box(self,Vector3(length+0.21,0.12,0.43),mats.edge,Vector3(p.x,height+0.04,p.y))
-		cap.rotation.y=angle
-		var joint:=GEO.cylinder(self,0.22,height*0.95,mats.dark,Vector3(a.x,height*0.475,a.y),7)
-		joint.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_masonry_wall(Vector3(p.x,height/2,p.y),length+0.20,height,0.36,angle,false)
 		var shape:=BoxShape3D.new()
 		shape.size=Vector3(length+0.28,2.3,0.40)
 		var coll:=CollisionShape3D.new();coll.shape=shape
 		coll.position=Vector3(p.x,1.15,p.y);coll.rotation.y=angle
 		collision.add_child(coll)
+
+# Actual staggered ashlar, beveled corners and raised coping. The collision
+# remains a single inexpensive straight segment, unchanged by the art.
+func _masonry_wall(pos:Vector3,length:float,height:float,thickness:float,angle:float,crenellated:bool)->void:
+	var rotation:=Vector3(0,angle,0)
+	var axis:=Vector3(cos(angle),0,-sin(angle))
+	var base:=pos-Vector3.UP*height*0.5
+	GEO.box(self,Vector3(length,height*0.93,thickness*0.82),mats.dark,pos-Vector3.UP*height*0.035,false,rotation)
+	var courses:=maxi(1,roundi(height/0.43))
+	var course:=height/courses
+	for row in courses:
+		var cursor:=-length*0.5
+		var count:=0
+		while cursor<length*0.5-0.015:
+			var target:=0.66 if row%2==1 and count==0 else 1.22+0.16*sin(float(count)*2.47+row*3.12+pos.x*0.12)
+			var width:=minf(target,length*0.5-cursor)
+			var center:=base+axis*(cursor+width*0.5)+Vector3.UP*((row+0.5)*course)
+			GEO.rounded_block(self,Vector3(maxf(0.04,width-0.024),course-0.024,thickness),mats.stone,center,rotation)
+			cursor+=width
+			count+=1
+	var cap_count:=maxi(1,ceili(length/1.38))
+	for i in cap_count:
+		var width:=length/cap_count
+		var center:=base+axis*(-length/2+(i+0.5)*width)+Vector3.UP*(height+0.06)
+		GEO.rounded_block(self,Vector3(width-0.012,0.15,thickness+0.11),mats.edge,center,rotation)
+		if crenellated and height>1.0 and i%2==0:
+			GEO.rounded_block(self,Vector3(width*0.70,0.46,thickness+0.06),mats.stone,center+Vector3.UP*0.28,rotation)
 
 # MultiMesh slate beds use irregular hand-shaped stones, not the
 # two-metre navigation squares. Different terrain families share few batches.
@@ -714,14 +722,14 @@ func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
 			var at:=Vector3(x+w/2.0,0.014,z+h/2.0)
 			var yaw:=rng.randf_range(-turn,turn)
 			var b:=Basis(Vector3.UP,yaw).scaled(Vector3(w*0.95,rng.randf_range(0.47,0.95),h*0.92))
-			if rng.randf()<coverage*0.23 and point_open(at):
+			if rng.randf()<coverage*0.63 and point_open(at):
 				var fits:=true
 				for dx in [-0.51,0.51]:
 					for dz in [-0.51,0.51]:
 						if not point_open(at+b*Vector3(dx,0,dz)): fits=false
 				if fits:
 					transforms.append(Transform3D(b,at))
-					colors.append(palette.lerp(Color.WHITE,0.48).darkened(rng.randf_range(0.02,0.19)))
+					colors.append(palette.lerp(Color.WHITE,0.65).darkened(rng.randf_range(0.02,0.13)))
 			x+=w
 		z+=h
 	var mesh:=MultiMesh.new()
@@ -731,7 +739,7 @@ func _dress_floor(rng:RandomNumberGenerator,palette:Color)->void:
 		mesh.set_instance_transform(i,transforms[i]); mesh.set_instance_color(i,colors[i])
 	var surface:=MultiMeshInstance3D.new()
 	surface.multimesh=mesh
-	var mat:=GEO.textured(Color("#dbd6cd"),IRON,1.0)
+	var mat:=GEO.textured(Color("#e1ddd2"),SLATE,1.0)
 	mat.vertex_color_use_as_albedo=true; mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 	surface.material_override=mat
 	surface.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -843,6 +851,7 @@ func show_fault(index:int)->void:
 	for i in fault_channels.size(): fault_channels[i].visible=i<index
 
 func finish_event(kind:String)->void:
+	if kind=="oath" and is_instance_valid(oath_marker): oath_marker.hide()
 	if event_markers.has(kind): event_markers[kind].visible=false
 	if kind=="fault":
 		for node in fault_markers: node.visible=false

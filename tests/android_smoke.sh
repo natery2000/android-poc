@@ -103,7 +103,7 @@ PY2
   adb shell input tap $p
 }
 wait_for_marker GRAVENWAKE_HIDEOUT 10
-tap_ui 850 39
+tap_ui 640 631
 wait_for_marker GRAVENWAKE_MAP_PANEL 20
 sleep 2
 adb exec-out screencap -p > build/emulator-smoke/maps.png
@@ -377,7 +377,7 @@ tap_ui 300 558
 wait_for_marker "GRAVENWAKE_BIND kilnspite" 20
 tap_ui 1140 87
 sleep 2
-tap_ui 850 39
+tap_ui 640 631
 wait_for_marker GRAVENWAKE_MAP_PANEL 20
 sleep 2
 tap_ui 500 185
