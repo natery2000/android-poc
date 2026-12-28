@@ -142,7 +142,7 @@ func _ready() -> void:
 	flash_material=GEO.material(Color("#d5bd8c"),0.8)
 	bolt_material=GEO.material(Color("#ef9d53"),1.5)
 	_build_zone()
-	if OS.is_debug_build():
+	if OS.is_debug_build() or test_mode:
 		print("GRAVENWAKE_READY")
 
 func _build_lighting() -> void:

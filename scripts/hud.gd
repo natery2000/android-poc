@@ -118,6 +118,9 @@ var page:=0
 var gate_open:=false
 var can_teleport_end:=false
 var ui_targets: Array[Dictionary]=[]
+# Export-specific feature preserves the existing Android touch layout.
+var desktop_controls:=OS.has_feature("desktop_build")
+const DESKTOP_KEYS:={"arc":"1","lance":"2","rime":"3","storm":"4","dash":"SPACE","tonic":"Q"}
 var skill_centers: Dictionary={}
 var skill_radii:={"arc":55.0,"lance":48.0,"dash":43.0,"tonic":39.0,"rime":43.0,"storm":43.0}
 var panel_style: StyleBoxFlat
@@ -133,6 +136,7 @@ func _ready() -> void:
 	header_font=serif if serif.get_rids().size()>0 else display_font
 	panel_style=_style(BG,BORDER,2)
 	small_style=_style(Color("#24292b"),Color("#6e644f"),2)
+	get_window().focus_exited.connect(_clear_pointer_input)
 
 func _style(fill:Color,edge:Color,radius:int)->StyleBoxFlat:
 	var s:=StyleBoxFlat.new()
@@ -151,13 +155,34 @@ func note(message:String)->void:
 		messages.pop_back()
 
 func _process(delta:float)->void:
-	joy_center=Vector2(118,size.y-111)
-	skill_centers={"arc":Vector2(size.x-97,size.y-107),"lance":Vector2(size.x-228,size.y-100),"dash":Vector2(size.x-150,size.y-224),"tonic":Vector2(size.x-303,size.y-213),"rime":Vector2(size.x-93,size.y-346),"storm":Vector2(size.x-228,size.y-344)}
+	_layout_controls()
 	hit_flash=maxf(0,hit_flash-delta*3)
 	toast_time=maxf(0,toast_time-delta)
 	queue_redraw()
 
+func _layout_controls()->void:
+	joy_center=Vector2(118,size.y-111)
+	if desktop_controls:
+		var ids:=["arc","lance","rime","storm","dash","tonic"]
+		for i in ids.size():
+			skill_centers[ids[i]]=Vector2(size.x/2.0+(i-2.5)*80.0,size.y-57)
+			skill_radii[ids[i]]=33.0
+	else:
+		skill_centers={"arc":Vector2(size.x-97,size.y-107),"lance":Vector2(size.x-228,size.y-100),"dash":Vector2(size.x-150,size.y-224),"tonic":Vector2(size.x-303,size.y-213),"rime":Vector2(size.x-93,size.y-346),"storm":Vector2(size.x-228,size.y-344)}
+		skill_radii={"arc":55.0,"lance":48.0,"dash":43.0,"tonic":39.0,"rime":43.0,"storm":43.0}
+
+func _clear_pointer_input()->void:
+	finger=-100
+	steer=Vector2.ZERO
+	held.clear()
+
 func _input(event:InputEvent)->void:
+	if desktop_controls and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F11:
+		var window:=get_window()
+		window.mode=Window.MODE_WINDOWED if window.mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+		_clear_pointer_input()
+		get_viewport().set_input_as_handled()
+		return
 	if modal=="loading":
 		get_viewport().set_input_as_handled()
 		return
@@ -333,7 +358,7 @@ func _press(point:Vector2,index:int)->bool:
 			return true
 	if modal!="":
 		return true
-	if finger==-100 and point.distance_to(joy_center)<=joy_radius*1.6:
+	if not desktop_controls and finger==-100 and point.distance_to(joy_center)<=joy_radius*1.6:
 		finger=index
 		_update_steer(point)
 		return true
@@ -434,15 +459,18 @@ func _draw()->void:
 			_center_text(target_status,Vector2(w/2,149),12,TEAL)
 	if toast_time>0 and not messages.is_empty():
 		_fit_text(messages[0],Vector2(28,191),14,365,GOLD)
-	draw_circle(joy_center,joy_radius,Color(0.055,0.08,0.11,0.65))
-	draw_arc(joy_center,joy_radius,0,TAU,64,Color(0.75,0.69,0.55,0.65),2,true)
-	draw_circle(joy_center+steer*46,25,Color(0.79,0.70,0.51,0.65))
+	if desktop_controls:
+		_text("WASD / ARROWS  ·  MOVE",Vector2(31,h-25),13,MUTED)
+	else:
+		draw_circle(joy_center,joy_radius,Color(0.055,0.08,0.11,0.65))
+		draw_arc(joy_center,joy_radius,0,TAU,64,Color(0.75,0.69,0.55,0.65),2,true)
+		draw_circle(joy_center+steer*46,25,Color(0.79,0.70,0.51,0.65))
 	if not in_hideout:
 		for id in skill_centers: _draw_skill(id)
 	if modal=="":
 		if in_hideout:
 			_button(Rect2(w/2-143,h-118,286,61),"OPEN WAYGATE","maps")
-		else: _draw_context(w,h)
+		else: _draw_context(w,h-88.0 if desktop_controls else h)
 
 	if modal=="bag":
 		ui_targets.clear()
@@ -657,6 +685,8 @@ func _draw_skill(id:String)->void:
 		_center_text(str(tonics),p+Vector2(0,29),14)
 	var short:String=BOOK.active_def(actual).get("short","STEP" if actual=="dash" else "TONIC")
 	_center_text(short,p+Vector2(0,r+15),12,INK)
+	if desktop_controls:
+		_center_text(DESKTOP_KEYS[id],p+Vector2(0,-r-7),13,GOLD)
 	var remaining:float=cooldowns.get(id,0.0)
 	if remaining>0:
 		draw_circle(p,r-3,Color(0.03,0.055,0.075,0.65))

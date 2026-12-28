@@ -692,6 +692,23 @@ func _run()->void:
 	root.add_child(scene)
 	await process_frame
 	check(scene.in_hideout and scene.world.hideout_mode and scene.enemies.is_empty(),"new login enters a peaceful refuge")
+	# The PC layout uses the same actions but has a compact, keyboard-labeled
+	# row and no virtual joystick. Test both arrangements on the same scene.
+	scene.hud.desktop_controls=true
+	scene.hud._layout_controls()
+	var first_pc:Vector2=scene.hud.skill_centers["arc"]
+	var last_pc:Vector2=scene.hud.skill_centers["tonic"]
+	check(first_pc.y==last_pc.y and near(last_pc.x-first_pc.x,400.0) and scene.hud.skill_radii.arc==33.0,"desktop horizontal hotbar")
+	var key:=InputEventKey.new();key.pressed=true;key.physical_keycode=KEY_I
+	scene.hud._input(key)
+	check(scene.hud.modal=="bag","desktop keyboard opens bag")
+	key.physical_keycode=KEY_ESCAPE;scene.hud._input(key)
+	check(scene.hud.modal=="","escape closes desktop panel")
+	scene.hud.held[-10]="arc"
+	scene.hud._clear_pointer_input()
+	check(scene.hud.held.is_empty() and scene.hud.steer==Vector2.ZERO,"focus loss releases held input")
+	scene.hud.desktop_controls=false;scene.hud._layout_controls()
+	check(scene.hud.skill_radii.arc==55.0 and scene.hud.skill_centers.arc.y!=scene.hud.skill_centers.rime.y,"Android control layout preserved")
 	scene.hud.modal="maps"
 	scene._enter_map(1,0)
 	await process_frame

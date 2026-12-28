@@ -140,6 +140,14 @@ func _render() -> void:
 	if not await _capture("res://build/preview-dungeon.png"):
 		quit(1)
 		return
+	# Exercise the distinct PC hotbar visually without changing the mobile
+	# screenshots used for the Play listing.
+	scene.hud.desktop_controls=true
+	scene.hud._layout_controls()
+	if not await _capture("res://build/preview-desktop.png"):
+		quit(1);return
+	scene.hud.desktop_controls=false
+	scene.hud._layout_controls()
 	# Fight preview: captured from the actual cast and a marked retinue.
 	scene.set_physics_process(false)
 	scene.state.bind_skill(0,"kilnspite")

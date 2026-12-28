@@ -220,3 +220,15 @@ Source textures/key art created specifically for this game. Audio samples genera
 - Exchange two surplus marks for one selected-family mark at the same heat. No heat upgrading.
 - Saltbound Causeway and Mourning Ravine add continuous, original single-route layouts with sequential packs, league sites, a terminal guardian and exit.
 - Projectiles now use pooled skill-specific MultiMeshes and a per-tick enemy spatial index. All existing count, collision, shared hit, bounce, pierce, chain and lifespan rules remain.
+
+### Native Windows desktop
+
+Gravenwake now exports a portable Windows x64 release using the same game code,
+content and save schema as Android. The desktop export enables a compact,
+keyboard-labeled hotbar, mouse-operated panels and F11 fullscreen. The Android
+export retains its existing touch layout. The Windows Actions job launches the
+actual exported executable in headless smoke mode before packaging.
+
+Extract the Windows artifact ZIP and run Gravenwake.exe alongside Gravenwake.pck.
+No Android emulator or Godot installation is needed. Saves live in
+`%APPDATA%\Godot\app_userdata\Gravenwake`; they are local, not cloud-synced.

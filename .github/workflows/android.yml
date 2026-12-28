@@ -58,6 +58,7 @@ jobs:
           test -s build/preview-talents.png
           test -s build/preview-salvage.png
           test -s build/preview-dungeon.png
+          test -s build/preview-desktop.png
           test -s build/preview-keep.png
           test -s build/preview-teleport.png
           test -s build/preview-gravefault.png
@@ -95,6 +96,7 @@ jobs:
             build/preview-talents.png
             build/preview-salvage.png
             build/preview-dungeon.png
+            build/preview-desktop.png
             build/preview-keep.png
             build/preview-teleport.png
             build/preview-gravefault.png
@@ -373,3 +375,65 @@ jobs:
           path: build/emulator-smoke/
           if-no-files-found: warn
           retention-days: 7
+
+  windows-desktop:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Windows Godot and release template
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = "https://github.com/godotengine/godot-builds/releases/download/$env:GODOT_VERSION"
+          $editorZip = Join-Path $env:RUNNER_TEMP 'godot-win.zip'
+          $templateZip = Join-Path $env:RUNNER_TEMP 'godot-templates.zip'
+          $editorDir = Join-Path $env:RUNNER_TEMP 'godot-win'
+          curl.exe --fail --location --retry 3 --silent --show-error -o $editorZip "$base/Godot_v${env:GODOT_VERSION}_win64.exe.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Godot editor download failed' }
+          Expand-Archive -Path $editorZip -DestinationPath $editorDir
+          $godot = Get-ChildItem $editorDir -Recurse -Filter '*_console.exe' | Select-Object -First 1
+          if (!$godot) { throw 'Godot console editor not found' }
+          "GODOT_EXE=$($godot.FullName)" >> $env:GITHUB_ENV
+          curl.exe --fail --location --retry 3 --silent --show-error -o $templateZip "$base/Godot_v${env:GODOT_VERSION}_export_templates.tpz"
+          if ($LASTEXITCODE -ne 0) { throw 'Godot template download failed' }
+          $templates = Join-Path $env:APPDATA "Godot/export_templates/$env:GODOT_TEMPLATES_VERSION"
+          New-Item -ItemType Directory -Force $templates | Out-Null
+          7z e $templateZip "-o$templates" 'templates/windows_release_x86_64.exe' 'templates/version.txt' -y
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path (Join-Path $templates 'windows_release_x86_64.exe'))) { throw 'Windows release template missing' }
+      - name: Export native Windows game
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force build/windows | Out-Null
+          & $env:GODOT_EXE --headless --editor --import --quit
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop import failed' }
+          & $env:GODOT_EXE --headless --export-release 'Windows Desktop' build/windows/Gravenwake.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop export failed' }
+          if (!(Test-Path build/windows/Gravenwake.exe) -or !(Test-Path build/windows/Gravenwake.pck)) { throw 'Portable game files missing' }
+      - name: Launch exported game on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $env:RUNNER_TEMP 'gravenwake-win-smoke.log'
+          $exe = (Resolve-Path build/windows/Gravenwake.exe).Path
+          $process = Start-Process -FilePath $exe -ArgumentList "--headless --quit-after 120 --log-file `"$log`" -- --test" -PassThru
+          if (!$process.WaitForExit(120000)) { Stop-Process -Id $process.Id -Force; throw 'Desktop game startup timed out' }
+          if ($process.ExitCode -ne 0 -or !(Test-Path $log)) { throw 'Desktop game startup failed' }
+          $output = Get-Content $log -Raw
+          if ($output -notmatch 'GRAVENWAKE_READY' -or $output -match 'SCRIPT ERROR|SHADER ERROR|Parse Error') { throw "Desktop startup check failed: $output" }
+          Write-Output 'Verified native Windows launch and refuge initialization'
+      - name: Package Windows portable ZIP
+        shell: pwsh
+        run: |
+          Copy-Item docs/desktop-readme.txt build/windows/README.txt
+          Compress-Archive -Path build/windows/Gravenwake.exe,build/windows/Gravenwake.pck,build/windows/README.txt -DestinationPath build/gravenwake-windows-x64.zip -Force
+          Get-FileHash build/gravenwake-windows-x64.zip -Algorithm SHA256 | Format-List
+      - name: Upload Windows game
+        uses: actions/upload-artifact@v4
+        with:
+          name: gravenwake-windows-x64
+          path: build/gravenwake-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
